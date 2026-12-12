@@ -331,6 +331,13 @@ export default function App() {
     }
   };
 
+  const onCookieChange = (field: "douyinCookie" | "kuaishouCookie", value: string) => {
+    setConfig((current) => ({ ...current, [field]: value }));
+    void window.cliplab.setAppConfig({ [field]: value }).catch(() => {
+      setNotice("Cookie 自动保存失败，请点击保存下载设置重试。");
+    });
+  };
+
   const onSaveConfig = async () => {
     const saved = await window.cliplab.setAppConfig(config);
     setConfig(saved);
@@ -841,23 +848,23 @@ export default function App() {
               </button>
               <div className="setting-form">
                 <label className="field-label" htmlFor="douyin-cookie">
-                  抖音 Cookie（可选）
+                  抖音 Cookie（可选，自动保存）
                 </label>
                 <textarea
                   id="douyin-cookie"
                   className="textarea compact"
                   value={config.douyinCookie || ""}
-                  onChange={(event) => setConfig((current) => ({ ...current, douyinCookie: event.target.value }))}
+                  onChange={(event) => onCookieChange("douyinCookie", event.target.value)}
                   placeholder="仅在抖音解析失败或风控时再填写"
                 />
                 <label className="field-label" htmlFor="kuaishou-cookie">
-                  快手 Cookie（可选）
+                  快手 Cookie（可选，自动保存）
                 </label>
                 <textarea
                   id="kuaishou-cookie"
                   className="textarea compact"
                   value={config.kuaishouCookie || ""}
-                  onChange={(event) => setConfig((current) => ({ ...current, kuaishouCookie: event.target.value }))}
+                  onChange={(event) => onCookieChange("kuaishouCookie", event.target.value)}
                   placeholder="快手默认无需登录，只有异常时再填写"
                 />
                 <div className="button-row">

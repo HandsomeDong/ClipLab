@@ -41,6 +41,7 @@ function run(command, commandArgs) {
     stdio: "inherit"
   });
 
+  if (result.error) console.error(result.error);
   if (result.status !== 0) {
     process.exit(result.status ?? 1);
   }
@@ -61,16 +62,6 @@ function resolveHostArch() {
     return process.arch;
   }
   return process.arch;
-}
-
-function npmCommand() {
-  return process.platform === "win32" ? "npm.cmd" : "npm";
-}
-
-function electronBuilderCommand() {
-  return process.platform === "win32"
-    ? path.join("node_modules", ".bin", "electron-builder.cmd")
-    : path.join(".", "node_modules", ".bin", "electron-builder");
 }
 
 function binaryPathForHost() {
@@ -111,7 +102,9 @@ const targetArgs =
 
 run("node", ["scripts/prepare-app-icons.mjs", `--platform=${requestedPlatform}`, ...(dryRun ? ["--dry-run"] : [])]);
 
-run(npmCommand(), ["run", "build"]);
+run(process.execPath, ["node_modules/typescript/bin/tsc", "-b"]);
+run(process.execPath, ["node_modules/vite/bin/vite.js", "build"]);
+run(process.execPath, ["node_modules/typescript/bin/tsc", "-p", "tsconfig.electron.json"]);
 run("node", ["scripts/build-backend-binary.mjs", ...(dryRun ? ["--dry-run"] : [])]);
 
 const backendBinaryPath = binaryPathForHost();
@@ -120,4 +113,4 @@ if (!dryRun && !existsSync(backendBinaryPath)) {
   process.exit(1);
 }
 
-run(electronBuilderCommand(), targetArgs);
+run(process.execPath, ["node_modules/electron-builder/cli.js", ...targetArgs]);

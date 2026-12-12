@@ -21,7 +21,7 @@ const api = {
   pickVideoFile: () => ipcRenderer.invoke("dialog:pick-video") as Promise<string | null>,
   getAppConfig: () => ipcRenderer.invoke("config:get") as Promise<AppConfig>,
   getBackendStartupState: () => ipcRenderer.invoke("backend:start-state:get") as Promise<BackendStartupState>,
-  setAppConfig: (config: AppConfig) => ipcRenderer.invoke("config:set", config) as Promise<AppConfig>,
+  setAppConfig: (config: Partial<AppConfig>) => ipcRenderer.invoke("config:set", config) as Promise<AppConfig>,
   readClipboardText: () => ipcRenderer.invoke("clipboard:read-text") as Promise<string>,
   openFolder: (targetPath: string) => ipcRenderer.invoke("shell:open-folder", targetPath) as Promise<void>,
   subscribeBackendStartup: (onStateChange: (state: BackendStartupState) => void) => {

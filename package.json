@@ -54,7 +54,8 @@
       "package.json"
     ],
     "directories": {
-      "buildResources": "public"
+      "buildResources": "public",
+      "output": "release"
     },
     "extraResources": [
       {
@@ -76,7 +77,8 @@
       "icon": ".build-resources/icons/icon.ico",
       "target": [
         "nsis"
-      ]
+      ],
+      "signAndEditExecutable": false
     }
   }
 }

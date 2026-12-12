@@ -399,6 +399,7 @@ async function initializeBackendService(config: AppConfig) {
 
   const child = spawn(binaryPath, [], {
     cwd: path.dirname(binaryPath),
+    windowsHide: true,
     env: {
       ...process.env,
       CLIPLAB_APP_DATA: app.getPath("userData"),
@@ -520,7 +521,8 @@ async function createWindow() {
 app.whenReady().then(async () => {
   ipcMain.handle("config:get", () => readAppConfig());
   ipcMain.handle("backend:start-state:get", () => backendStartupState);
-  ipcMain.handle("config:set", (_event, nextConfig: AppConfig) => {
+  ipcMain.handle("config:set", (_event, patch: Partial<AppConfig>) => {
+    const nextConfig = { ...readAppConfig(), ...patch };
     writeAppConfig(nextConfig);
     return nextConfig;
   });

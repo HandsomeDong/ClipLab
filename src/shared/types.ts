@@ -131,7 +131,7 @@ declare global {
       pickVideoFile: () => Promise<string | null>;
       getAppConfig: () => Promise<AppConfig>;
       getBackendStartupState: () => Promise<BackendStartupState>;
-      setAppConfig: (config: AppConfig) => Promise<AppConfig>;
+      setAppConfig: (config: Partial<AppConfig>) => Promise<AppConfig>;
       readClipboardText: () => Promise<string>;
       openFolder: (path: string) => Promise<void>;
       subscribeBackendStartup: (onStateChange: (state: BackendStartupState) => void) => () => void;

@@ -30,6 +30,8 @@ __pycache__/
 backend/.pytest_cache/
 backend/.mypy_cache/
 
+/release
+
 # Runtime / caches
 .run/
 .uv-cache/
@@ -57,3 +59,6 @@ tmp/
 
 # Backend IDE files
 backend/cliplab_backend/.idea/
+
+# Project-local Windows tools
+.tools/
