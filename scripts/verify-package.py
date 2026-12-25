@@ -10,8 +10,10 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import time
-from urllib.request import build_opener, ProxyHandler
+from urllib.request import build_opener, ProxyHandler, Request
 from zipfile import ZipFile
+
+from imageio_ffmpeg import get_ffmpeg_exe
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -33,7 +35,10 @@ def embedded_backend(arch: str, work: Path):
                     raise RuntimeError(f"Empty file in portable package: {name}")
             if bad_file := package.testzip():
                 raise RuntimeError(f"Invalid ZIP entry: {bad_file}")
-            yield Path(package.extract(backend, work))
+            for name in package.namelist():
+                if name.startswith("resources/backend/dist/"):
+                    package.extract(name, work)
+            yield work / backend
     elif sys.platform == "darwin":
         image = f"{PREFIX}-macOS-{arch}.dmg"
         mount = work / "volume"
@@ -54,6 +59,40 @@ def embedded_backend(arch: str, work: Path):
         raise RuntimeError(f"Unsupported host: {sys.platform}")
 
 
+def check_video(client, url: str, work: Path):
+    # Generate a tiny local fixture with an audio track, then require both streams
+    # to decode after the bundled backend has processed a real queued task.
+    source = work / "测试 片段.mp4"
+    ffmpeg = get_ffmpeg_exe()
+    subprocess.run([
+        ffmpeg, "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=24",
+        "-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo", "-t", "0.5",
+        "-c:v", "mpeg4", "-c:a", "aac", str(source),
+    ], check=True, timeout=30)
+    request = Request(url + "/api/tasks/remove-watermark", json.dumps({
+        "inputPath": str(source),
+        "outputDirectory": str(work),
+        "region": {"x": 0.3, "y": 0.7, "width": 0.2, "height": 0.1},
+        "algorithm": "sttn_auto",
+    }).encode(), {"Content-Type": "application/json"})
+    with client.open(request, timeout=10) as response:
+        task = json.load(response)
+    deadline = time.monotonic() + 45
+    while task["status"] in {"queued", "running"}:
+        if time.monotonic() > deadline:
+            raise TimeoutError("Packaged video task stalled")
+        time.sleep(0.3)
+        with client.open(f"{url}/api/tasks/{task['id']}", timeout=5) as response:
+            task = json.load(response)
+    if task["status"] != "succeeded" or not task["metadata"].get("audioMerged"):
+        raise RuntimeError(f"Packaged video task failed: {task}")
+    subprocess.run([
+        ffmpeg, "-v", "error", "-xerror", "-i", task["outputPath"],
+        "-map", "0:v:0", "-map", "0:a:0", "-f", "null", "-",
+    ], check=True, timeout=30)
+    print("Verified video and audio from a packaged watermark task")
+
+
 def check_backend(binary: Path, work: Path):
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
@@ -66,6 +105,10 @@ def check_backend(binary: Path, work: Path):
         "CLIPLAB_HOST": "127.0.0.1",
         "CLIPLAB_PORT": str(port),
         "CLIPLAB_BACKEND_URL": url,
+        # A system FFmpeg on the runner must not mask a missing bundled binary.
+        "PATH": str(Path(os.environ["SystemRoot"]) / "System32") if sys.platform == "win32" else "/usr/bin:/bin",
+        "CLIPLAB_FFMPEG_PATH": "ffmpeg",
+        "IMAGEIO_FFMPEG_EXE": "",
     }
     client = build_opener(ProxyHandler({}))
     flags = subprocess.CREATE_NEW_PROCESS_GROUP if sys.platform == "win32" else 0
@@ -88,29 +131,20 @@ def check_backend(binary: Path, work: Path):
         with client.open(url + "/api/tasks", timeout=5) as response:
             if json.load(response) != []:
                 raise RuntimeError("Unexpected task response from fresh profile")
+        check_video(client, url, work)
     finally:
         if backend.poll() is None:
-            # Let the PyInstaller parent clean up once its server child exits.
+            # Ask Uvicorn to shut down cleanly before releasing the temporary profile.
             if sys.platform == "win32":
                 try:
                     backend.send_signal(signal.CTRL_BREAK_EVENT)
                     backend.wait(timeout=10)
                 except (OSError, subprocess.TimeoutExpired):
                     if backend.poll() is None:
-                        subprocess.run(["taskkill", "/PID", str(backend.pid), "/T", "/F"], check=True)
+                        backend.kill()
             else:
                 backend.terminate()
             backend.wait(timeout=20)
-        if sys.platform == "win32":
-            # Windows can keep the executable mapped briefly after process exit.
-            for attempt in range(50):
-                try:
-                    binary.unlink()
-                    break
-                except PermissionError:
-                    if attempt == 49:
-                        raise
-                    time.sleep(0.1)
 
 
 if __name__ == "__main__":

@@ -59,17 +59,13 @@
       "buildResources": "public",
       "output": "release"
     },
-    "extraResources": [
-      {
-        "from": "backend/dist",
-        "to": "backend/dist",
-        "filter": [
-          "cliplab-backend",
-          "cliplab-backend.exe"
-        ]
-      }
-    ],
     "mac": {
+      "extraResources": [
+        {
+          "from": "backend/dist/cliplab-backend",
+          "to": "backend/dist/cliplab-backend"
+        }
+      ],
       "artifactName": "${productName}-${version}-macOS-${arch}.${ext}",
       "icon": ".build-resources/icons/icon.icns",
       "target": [
@@ -78,6 +74,12 @@
       "category": "public.app-category.video"
     },
     "win": {
+      "extraResources": [
+        {
+          "from": "backend/dist/win/cliplab-backend",
+          "to": "backend/dist"
+        }
+      ],
       "artifactName": "${productName}-${version}-Windows-${arch}.${ext}",
       "icon": ".build-resources/icons/icon.ico",
       "target": [

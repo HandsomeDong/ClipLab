@@ -250,7 +250,7 @@ uv run --project backend --locked --extra dev python -m pytest -q backend/tests
 
 The [Desktop packages workflow](.github/workflows/desktop-release.yml) runs on pushes to `main`, manual dispatches, and pushes of `v*` tags. Branch and manual runs only produce test artifacts, retained for seven days. Release tags must match the version in `package.json`, for example `v0.1.0`.
 
-Native Windows x64, macOS arm64, and macOS x64 runners install locked dependencies, run TypeScript checks and Python tests, then build the icons, embedded backend, and desktop packages. Verification inspects the ZIP or DMG, starts its embedded backend with a temporary profile and local port, and queries health and task endpoints.
+Native Windows x64, macOS arm64, and macOS x64 runners install locked dependencies, run TypeScript checks and Python tests, then build the icons, embedded backend, and desktop packages. Verification starts the backend from the ZIP or DMG with a temporary profile and local port. It processes a test clip with a Chinese filename and checks that both output streams decode.
 
 Only after all three builds pass does the release job use the built-in `GITHUB_TOKEN` with repository write access. It checks the tag and all four files and publishes them with a SHA-256 manifest. Build jobs have read-only repository access.
 

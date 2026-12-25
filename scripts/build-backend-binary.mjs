@@ -8,10 +8,13 @@ import { spawnSync } from "node:child_process";
 const projectRoot = process.cwd();
 const backendRoot = path.join(projectRoot, "backend");
 const entryFile = path.join(backendRoot, "cliplab_backend", "__main__.py");
-const distDir = path.join(backendRoot, "dist");
+const isWindows = process.platform === "win32";
+const distDir = path.join(backendRoot, "dist", isWindows ? "win" : "");
 const buildRoot = path.join(backendRoot, "build", "pyinstaller");
-const binaryName = process.platform === "win32" ? "cliplab-backend.exe" : "cliplab-backend";
-const binaryPath = path.join(distDir, binaryName);
+const binaryName = "cliplab-backend";
+const binaryPath = isWindows
+  ? path.join(distDir, binaryName, binaryName + ".exe")
+  : path.join(distDir, binaryName);
 const args = process.argv.slice(2);
 const dryRun = args.includes("--dry-run");
 const help = args.includes("--help") || args.includes("-h");
@@ -70,9 +73,11 @@ const pyInstallerArgs = [
   "pyinstaller",
   "--noconfirm",
   "--clean",
-  "--onefile",
+  // A Windows onefile bootloader spawns a second process which survives
+  // Electron's shutdown. With onedir the spawned executable is the server.
+  isWindows ? "--onedir" : "--onefile",
   "--name",
-  binaryName.replace(/\.exe$/u, ""),
+  binaryName,
   "--distpath",
   distDir,
   "--workpath",

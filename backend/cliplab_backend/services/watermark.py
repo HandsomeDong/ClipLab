@@ -392,7 +392,8 @@ class WatermarkService:
             str(output_path),
         ]
         try:
-            completed = subprocess.run(command, check=False, capture_output=True, text=True)
+            # FFmpeg prints UTF-8 paths even when the Windows system code page is GBK.
+            completed = subprocess.run(command, check=False, capture_output=True)
         except (OSError, subprocess.SubprocessError) as error:
             shutil.copy2(video_without_audio, output_path)
             return WatermarkProcessResult(
@@ -405,7 +406,7 @@ class WatermarkService:
             return WatermarkProcessResult(output_path=str(output_path), audio_merged=True, warning_message=None)
 
         shutil.copy2(video_without_audio, output_path)
-        stderr = (completed.stderr or completed.stdout or "").strip()
+        stderr = (completed.stderr or completed.stdout or b"").decode("utf-8", errors="replace").strip()
         detail = stderr or f"ffmpeg exited with code {completed.returncode}"
         return WatermarkProcessResult(
             output_path=str(output_path),

@@ -1,7 +1,5 @@
 #!/usr/bin/env node
 
-import { existsSync } from "node:fs";
-import path from "node:path";
 import process from "node:process";
 import { spawnSync } from "node:child_process";
 
@@ -57,11 +55,6 @@ function resolveHostPlatform() {
   return null;
 }
 
-function binaryPathForHost() {
-  const binaryName = process.platform === "win32" ? "cliplab-backend.exe" : "cliplab-backend";
-  return path.join(projectRoot, "backend", "dist", binaryName);
-}
-
 if (help) {
   printUsage();
   process.exit(0);
@@ -103,11 +96,5 @@ run(process.execPath, ["node_modules/typescript/bin/tsc", "-b"]);
 run(process.execPath, ["node_modules/vite/bin/vite.js", "build"]);
 run(process.execPath, ["node_modules/typescript/bin/tsc", "-p", "tsconfig.electron.json"]);
 run(process.execPath, ["scripts/build-backend-binary.mjs"]);
-
-const backendBinaryPath = binaryPathForHost();
-if (!dryRun && !existsSync(backendBinaryPath)) {
-  console.error(`Backend binary not found after build: ${backendBinaryPath}`);
-  process.exit(1);
-}
 
 run(process.execPath, ["node_modules/electron-builder/cli.js", ...targetArgs]);

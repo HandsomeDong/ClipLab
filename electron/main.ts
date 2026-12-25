@@ -322,7 +322,20 @@ function stopBackendProcess() {
   }
 
   const processToStop = backendProcess;
-  processToStop.kill("SIGTERM");
+  backendProcess = null;
+  const stopped = processToStop.kill("SIGTERM");
+  // Windows terminates the server without running its Python shutdown hook.
+  // Leave a different process's PID file untouched.
+  if (stopped && process.platform === "win32" && processToStop.pid) {
+    const pidFile = getPackagedBackendPidFile();
+    try {
+      if (existsSync(pidFile) && readFileSync(pidFile, "utf-8").trim() === String(processToStop.pid)) {
+        rmSync(pidFile, { force: true });
+      }
+    } catch (error) {
+      console.warn("Could not remove the packaged backend PID file", error);
+    }
+  }
   setTimeout(() => {
     if (processToStop.exitCode === null) {
       processToStop.kill("SIGKILL");
@@ -368,6 +381,7 @@ async function initializeBackendService(config: AppConfig) {
     managed: true
   });
   await cleanupStaleBackendPidFile();
+  if (isQuitting) return;
 
   setBackendStartupState({
     phase: "checking",
@@ -542,7 +556,6 @@ async function startDesktop() {
   ipcMain.handle("config:get", currentConfig);
   ipcMain.handle("backend:start-state:get", () => backendStartupState);
   ipcMain.handle("config:set", async (_event, patch: Partial<AppConfig>) => {
-
     if (patch.lanEnabled !== undefined && isManagedBackendMode()) {
       await setLan(patch.lanEnabled, readAppConfig);
     }
