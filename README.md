@@ -2,7 +2,13 @@
 
 [English README](./README_EN.md)
 
-ClipLab（七里翔短视频下载工具）适用于 Windows 和 macOS。粘贴分享文案即可批量下载原视频，也可以为本地视频框选去水印区域。桌面端使用 Electron、React 和 TypeScript，后端使用 FastAPI。
+ClipLab（七里翔短视频下载工具）适用于 Windows 和 macOS。它支持从分享文案中提取链接、批量下载获准保存的视频，也可以为本地视频框选去水印区域。桌面端使用 Electron、React 和 TypeScript，后端使用 FastAPI。
+
+> **项目声明**
+>
+> **我公开分享 ClipLab 仅为学习与技术交流，不以营利为目的。** 这是我在跨平台桌面开发和视频处理方面的个人实践项目，与抖音、快手无隶属或合作关系。
+>
+> 即使作品公开可见，下载、修改或转载前也请先确认相应权限。详见[使用须知与权益反馈](#使用须知与权益反馈)。
 
 [下载最新版本](https://github.com/HandsomeDong/ClipLab/releases/latest) · [查看自动构建](https://github.com/HandsomeDong/ClipLab/actions/workflows/desktop-release.yml) · [发布流程](#自动打包与发布)
 
@@ -39,6 +45,14 @@ ClipLab（七里翔短视频下载工具）适用于 Windows 和 macOS。粘贴�
 - 下载链路目前只实现了抖音、快手单作品下载
 - 登录信息仅供桌面端使用。登录后仍须遵守平台对作品设置的访问权限。
 - 基础版本使用内置时序修复，不包含可选的 PyTorch 环境和模型权重
+
+## 使用须知与权益反馈
+
+- **遵守平台规则。** 使用前请阅读[《抖音用户服务协议》](https://www.douyin.com/draft/douyin_agreement/douyin_agreement_user.html?id=6773906068725565448)和[《快手软件许可及服务协议》](https://www.kuaishou.com/about/policy?tab=protocol)，并遵守适用法律及相应平台规定。请勿绕过登录验证、访问限制或下载限制，也请勿未经许可批量采集平台内容。
+- **尊重创作者。** 仅在平台允许的范围内下载和处理自己的作品或已获相应授权的内容。未经许可，请勿移除他人的水印、署名或版权标识，也请勿转载、搬运或转售他人作品。
+- **仅供学习交流。** 请勿利用本项目提供付费解析、收费代下载等商业服务。
+
+如您是权利人，认为本项目涉及侵权，请通过 [GitHub Issues](https://github.com/HandsomeDong/ClipLab/issues) 提供相关公开链接和简要说明，以便核查处理。Issues 公开可见，请勿上传 Cookie、登录二维码、身份证件或其他敏感信息。
 
 ## 技术栈
 
@@ -148,7 +162,7 @@ uv run --project backend --locked --extra dev python -m pytest -q backend/tests
 
 ### 平台登录
 
-未配置时可以直接尝试下载公开作品。需要登录时，打开 **设置 → 平台登录**，分别管理抖音和快手。
+对于允许下载且无需登录的作品，可以跳过此步骤。需要登录时，打开 **设置 → 平台登录**，分别管理抖音和快手。
 
 1. 点击对应平台的 **扫码登录**，在官网点击“登录”，选择扫码并用手机确认。遇到安全验证时按官网提示完成。
 2. 检测成功后，弹窗会关闭，设置页显示“已自动填写”。登录已完成而窗口仍未关闭时，可点 **检测登录**。取消或五分钟超时会保留原记录。

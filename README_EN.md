@@ -2,7 +2,13 @@
 
 [中文说明](./README.md)
 
-ClipLab is a local-first video utility for Windows and macOS. Paste share text to download videos in batches or select a region on a local video for watermark removal.
+ClipLab is a local-first video utility for Windows and macOS. It supports batch downloads of videos you have permission to save and lets you select an area of a local video for watermark removal.
+
+> **Project statement**
+>
+> **I share ClipLab for learning and technical discussion only. I do not intend to profit from it.** I built this personal project to explore cross-platform desktop development and video processing. ClipLab has no affiliation or partnership with Douyin or Kuaishou.
+>
+> Even for public videos, check that you have permission to download, edit or repost them. See [usage guidelines and rights concerns](#usage-guidelines-and-rights-concerns).
 
 [Download the latest release](https://github.com/HandsomeDong/ClipLab/releases/latest) · [Builds](https://github.com/HandsomeDong/ClipLab/actions/workflows/desktop-release.yml) · [Release guide](#automated-builds-and-releases)
 
@@ -39,6 +45,14 @@ The downloads bundle Python and FFmpeg. Windows builds are unsigned. Mac builds 
 - Only single-post downloads for Douyin and Kuaishou are implemented
 - Saved sessions are for desktop downloads. Post visibility restrictions still apply after sign-in.
 - The base build uses the built-in temporal repair algorithm. Optional PyTorch runtimes and model weights are separate.
+
+## Usage guidelines and rights concerns
+
+- **Follow platform rules.** Comply with applicable laws and the terms of [Douyin](https://www.douyin.com/draft/douyin_agreement/douyin_agreement_user.html?id=6773906068725565448) and [Kuaishou](https://www.kuaishou.com/about/policy?tab=protocol). Do not bypass sign-in checks, access controls or download restrictions, or collect platform content in bulk without permission.
+- **Respect creators.** Download and process only your own work or content you have permission to use, and only where the platform allows it. Obtain permission before removing someone else's watermark, attribution or copyright notice, or reposting or reselling their work.
+- **Keep use noncommercial.** Please do not use ClipLab to offer paid services such as extracting video links or downloading videos for others.
+
+If you are a rights holder and believe this project infringes your rights, please share a public link and a short description through [GitHub Issues](https://github.com/HandsomeDong/ClipLab/issues) so I can investigate. Issues are public. Keep cookies, sign-in QR codes, identity documents and other sensitive information private.
 
 ## Tech Stack
 
@@ -144,7 +158,7 @@ Supported input forms include:
 
 ### Platform sign-in
 
-Public posts can be tried without signing in. Open **Settings → Platform sign-in (平台登录)** to manage Douyin and Kuaishou separately.
+You can skip this step for videos you have permission to download without signing in. Open **Settings → Platform sign-in (平台登录)** to manage Douyin and Kuaishou separately.
 
 1. Select **扫码登录** next to the platform, click **登录** on its official site, scan the code with the mobile app and complete any verification requested by the site.
 2. The window closes when a session is detected. **已自动填写** indicates a saved session. If the window stays open, select **检测登录**. Cancelling or reaching the five-minute timeout preserves the previous settings.
