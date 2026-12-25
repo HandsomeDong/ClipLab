@@ -263,6 +263,7 @@ uv run --project backend --locked --extra dev python -m pytest -q backend/tests
 
 - 推送到 `main` 或从 Actions 手动运行 **Desktop packages** 会生成测试包，保留 7 天。
 - 推送形如 `v0.1.0` 的 Git 标签时，工作流先检查标签是否与 `package.json` 的 `version` 一致。
+- 若 `main` 上同一提交已通过本工作流的全部检查，且三个构建包均未过期，标签会直接发布这批已验证的文件。否则会重新构建。遇到 GitHub 没有分配到 Mac 主机时，可在 Actions 中单独重试未完成的任务。
 - 三台原生运行器分别执行依赖还原、类型检查、后端测试、图标生成、PyInstaller 和 electron-builder 打包。验证脚本从 ZIP / DMG 启动包内后端，使用临时数据目录和随机本地端口，提交中文路径的测试视频并检查输出画面和音轨能否解码。
 - 三项全部成功后，独立的发布任务核对标签指向和四个文件，再附加 SHA-256 清单，一次性发布 GitHub Release。构建任务只有仓库读取权限，发布任务使用 GitHub 自动提供的 `GITHUB_TOKEN`，无需个人令牌。
 

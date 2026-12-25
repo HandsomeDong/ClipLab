@@ -10,7 +10,47 @@ permissions:
   contents: read
 
 jobs:
+  prepare:
+    name: Check version and locate tested packages
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      tested_run: ${{ steps.lookup.outputs.tested_run }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: lookup
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version=$(node -p "require('./package.json').version")
+          if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "::error::Tag must match package.json (v$version)"
+            exit 1
+          fi
+          if [[ "$GITHUB_EVENT_NAME" != push || "$GITHUB_REF_TYPE" != tag ]]; then exit 0; fi
+
+          # Promote the exact binaries tested on main, never a PR or another commit.
+          api="repos/$GITHUB_REPOSITORY/actions"
+          run=$(gh api "$api/workflows/desktop-release.yml/runs?branch=main&event=push&status=success&head_sha=$GITHUB_SHA&per_page=1" \
+            --jq '.workflow_runs[0].id // empty')
+          if [[ -n "$run" ]]; then
+            names=$(gh api "$api/runs/$run/artifacts" \
+              --jq '[.artifacts[] | select(.expired == false) | .name] | sort | join(",")')
+            if [[ "$names" == "ClipLab-mac-arm64,ClipLab-mac-x64,ClipLab-win-x64" ]]; then
+              echo "Using tested packages from run $run"
+              echo "tested_run=$run" >> "$GITHUB_OUTPUT"
+            fi
+          fi
+
   build:
+    needs: prepare
+    if: needs.prepare.outputs.tested_run == ''
     name: Build ${{ matrix.platform }} / ${{ matrix.arch }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 40
@@ -32,15 +72,8 @@ jobs:
         with:
           node-version: '22'
           cache: npm
-      - name: Check native architecture and release tag
-        shell: bash
-        run: |
-          node -e "require('node:assert/strict').equal(process.arch, '${{ matrix.arch }}')"
-          version=$(node -p "require('./package.json').version")
-          if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "v$version" ]]; then
-            echo "::error::Tag must match package.json (v$version)"
-            exit 1
-          fi
+      - name: Check native architecture
+        run: node -e "require('node:assert/strict').equal(process.arch, '${{ matrix.arch }}')"
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: '0.13.15'
@@ -69,15 +102,22 @@ jobs:
 
   publish:
     name: Publish GitHub Release
-    needs: build
-    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: [prepare, build]
+    if: >-
+      !cancelled() && github.event_name == 'push' && github.ref_type == 'tag' &&
+      needs.prepare.result == 'success' &&
+      (needs.build.result == 'success' ||
+       (needs.build.result == 'skipped' && needs.prepare.outputs.tested_run != ''))
     permissions:
       contents: write
+      actions: read
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.prepare.outputs.tested_run || github.run_id }}
           pattern: ClipLab-*
           merge-multiple: true
           path: packages

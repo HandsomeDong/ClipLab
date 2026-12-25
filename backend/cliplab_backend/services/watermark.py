@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+from contextlib import contextmanager
 from dataclasses import dataclass
+from fractions import Fraction
 import shutil
 import subprocess
 import tempfile
 from pathlib import Path
-from typing import Callable
+from typing import Callable, Iterator
 
 import cv2
 import numpy as np
@@ -169,6 +171,38 @@ def build_watermark_output_path(input_path: str, output_directory: str) -> Path:
     return build_unique_mp4_path(output_root, f"{source.stem}_no_watermark")
 
 
+@contextmanager
+def _video_writer(path: Path, fps: float, size: tuple[int, int]) -> Iterator[Callable[[np.ndarray], None]]:
+    writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"mp4v"), fps, size)
+    if writer.isOpened():
+        try:
+            yield writer.write
+        finally:
+            writer.release()
+        return
+
+    # Some macOS OpenCV builds can decode MP4 but cannot open an mp4v writer.
+    # Stream the same BGR frames to the bundled encoder, without buffering a second video.
+    writer.release()
+    width, height = size
+    command = [
+        settings.resolve_ffmpeg_path(), "-v", "error", "-y", "-f", "rawvideo",
+        "-pix_fmt", "bgr24", "-video_size", f"{width}x{height}",
+        "-framerate", str(Fraction(fps).limit_denominator(1001)), "-i", "pipe:0",
+        "-an", "-c:v", "mpeg4", "-q:v", "3", "-pix_fmt", "yuv420p", str(path),
+    ]
+    with subprocess.Popen(command, stdin=subprocess.PIPE) as encoder:
+        assert encoder.stdin is not None
+        stream = encoder.stdin
+
+        def write(frame: np.ndarray) -> None:
+            stream.write(np.ascontiguousarray(frame))
+
+        yield write
+    if encoder.returncode:
+        raise ValueError(f"无法创建输出视频，FFmpeg 退出码 {encoder.returncode}。")
+
+
 @dataclass(frozen=True)
 class WatermarkProcessResult:
     output_path: str
@@ -221,41 +255,30 @@ class WatermarkService:
         if not inpaint_areas:
             inpaint_areas = [(selected[1], selected[3], selected[0], selected[2])]
 
-        with tempfile.NamedTemporaryFile(suffix=".mp4", delete=False) as temp_video:
-            temp_path = Path(temp_video.name)
-
-        writer = cv2.VideoWriter(
-            str(temp_path),
-            cv2.VideoWriter_fourcc(*"mp4v"),
-            fps,
-            (width, height),
-        )
-        if not writer.isOpened():
-            capture.release()
-            raise ValueError("无法创建输出视频。")
-
-        processed = 0
-        progress_callback(4)
-        try:
-            while True:
-                chunk_frames = self._read_chunk(capture)
-                if not chunk_frames:
-                    break
-                repaired_frames = self._repair_chunk(chunk_frames, inpaint_areas, mask, algorithm)
-                for frame in repaired_frames:
-                    writer.write(frame)
-                    processed += 1
-                    progress_callback(min(96, max(5, int(processed / frame_count * 100))))
-        finally:
-            capture.release()
-            writer.release()
-
-        try:
+        # AVFoundation expects a new file. Keep the working path private and
+        # clean it up even if a frame, the encoder, or the audio merge fails.
+        with tempfile.TemporaryDirectory(prefix="cliplab-video-") as directory:
+            temp_path = Path(directory) / "silent.mp4"
+            processed = 0
+            try:
+                with _video_writer(temp_path, fps, (width, height)) as write:
+                    progress_callback(4)
+                    while True:
+                        chunk_frames = self._read_chunk(capture)
+                        if not chunk_frames:
+                            break
+                        repaired_frames = self._repair_chunk(chunk_frames, inpaint_areas, mask, algorithm)
+                        for frame in repaired_frames:
+                            write(frame)
+                            processed += 1
+                            progress_callback(min(96, max(5, int(processed / frame_count * 100))))
+            finally:
+                capture.release()
+            if not processed or not temp_path.is_file() or not temp_path.stat().st_size:
+                raise ValueError("无法创建输出视频，未写入有效画面。")
             audio_result = self._merge_audio(source, temp_path, output_path)
             progress_callback(100)
             return audio_result
-        finally:
-            temp_path.unlink(missing_ok=True)
 
     def _read_chunk(self, capture: cv2.VideoCapture) -> list[np.ndarray]:
         frames: list[np.ndarray] = []

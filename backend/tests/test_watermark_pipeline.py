@@ -1,7 +1,13 @@
+import subprocess
+from unittest.mock import Mock
+
+import cv2
+from imageio_ffmpeg import get_ffmpeg_exe
 import numpy as np
 
 from cliplab_backend.schemas import WatermarkRegion
 from cliplab_backend.services.watermark import (
+    _video_writer,
     build_watermark_output_path,
     clamp_region,
     create_mask,
@@ -41,3 +47,23 @@ def test_build_watermark_output_path_defaults_to_input_directory(tmp_path):
 
     assert output_path.parent == tmp_path
     assert output_path.name == "demo_no_watermark.mp4"
+
+
+def test_unavailable_opencv_writer_uses_bundled_encoder(tmp_path, monkeypatch):
+    disabled = Mock()
+    disabled.isOpened.return_value = False
+    monkeypatch.setattr(cv2, "VideoWriter", lambda *args: disabled)
+    target = tmp_path / "片段 1.mp4"
+    width, height = 160, 90
+    blue = np.full((height, width, 3), (240, 0, 0), dtype=np.uint8)
+    with _video_writer(target, 30000 / 1001, (width, height)) as write:
+        for _ in range(3):
+            write(blue)
+    disabled.release.assert_called_once()
+    raw = subprocess.check_output([
+        get_ffmpeg_exe(), "-v", "error", "-xerror", "-i", str(target),
+        "-f", "rawvideo", "-pix_fmt", "bgr24", "pipe:1",
+    ], timeout=15)
+    frames = np.frombuffer(raw, dtype=np.uint8).reshape(3, height, width, 3)
+    assert frames[:, :, :, 0].mean() > 220
+    assert frames[:, :, :, 2].mean() < 10

@@ -152,8 +152,20 @@ if __name__ == "__main__":
     machine = platform.machine().lower()
     if {"amd64": "x64", "x86_64": "x64", "arm64": "arm64"}.get(machine) != target:
         raise RuntimeError(f"Expected {target}, Python is running on {machine}")
-    with TemporaryDirectory(prefix="cliplab-") as temp:
-        directory = Path(temp)
+    temp = TemporaryDirectory(prefix="cliplab-")
+    try:
+        directory = Path(temp.name)
         with embedded_backend(target, directory) as executable:
             check_backend(executable, directory)
+    finally:
+        # On Windows the extracted FFmpeg executable can briefly remain locked
+        # after the subprocess exits. Retry cleanup only, never the test itself.
+        for attempt in range(6):
+            try:
+                temp.cleanup()
+                break
+            except PermissionError:
+                if sys.platform != "win32" or attempt == 5:
+                    raise
+                time.sleep(0.2 * 2**attempt)
     print(f"Verified ClipLab {VERSION} and its packaged backend on {platform.platform()}")

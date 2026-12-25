@@ -252,6 +252,8 @@ The [Desktop packages workflow](.github/workflows/desktop-release.yml) runs on p
 
 Native Windows x64, macOS arm64, and macOS x64 runners install locked dependencies, run TypeScript checks and Python tests, then build the icons, embedded backend, and desktop packages. Verification starts the backend from the ZIP or DMG with a temporary profile and local port. It processes a test clip with a Chinese filename and checks that both output streams decode.
 
+If a push to `main` passed this workflow on the exact tagged commit and all three artifacts are still available, the release uses those tested packages. Otherwise the tag triggers fresh builds. If GitHub could not assign a Mac runner, retry just that job in Actions.
+
 Only after all three builds pass does the release job use the built-in `GITHUB_TOKEN` with repository write access. It checks the tag and all four files and publishes them with a SHA-256 manifest. Build jobs have read-only repository access.
 
 For example, to prepare the next patch release from `0.1.0`, update the version and push the commit first.
