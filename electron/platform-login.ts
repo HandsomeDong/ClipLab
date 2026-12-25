@@ -28,7 +28,12 @@ export function isLoginPage(platform: LoginPlatform, url: string): boolean {
 // the official site in the newly opened login window is eligible for saving.
 const sessionNames = {
   douyin: new Set(["sessionid", "sessionid_ss", "sid_tt"]),
-  kuaishou: new Set(["kuaishou.server.web_st", "kuaishou.server.web_ph"])
+  // Kuaishou's desktop site selects either "web" or "webday7" as its
+  // service ID. A device ID or userId alone does not establish a login.
+  kuaishou: new Set([
+    "kuaishou.server.web_st", "kuaishou.server.web_ph",
+    "kuaishou.server.webday7_st", "kuaishou.server.webday7_ph"
+  ])
 };
 
 type SavedCookie = Pick<Cookie, "name" | "value" | "expirationDate">;

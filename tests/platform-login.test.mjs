@@ -50,6 +50,51 @@ test("visitor IDs, another host, malformed data and expired cookies never establ
   assert.deepEqual(entries.map(c => c.name), ["sessionid", "other"]);
 });
 
+test("Kuaishou web and webday7 sessions work for both single-cookie notifications and full checks", () => {
+  const visitor = { ...kuaishou, name: "did", value: "anonymous" };
+  const account = { ...kuaishou, name: "userId", value: "123" };
+  assert.equal(loginCookies("kuaishou", [visitor, account]), null);
+  for (const sid of ["web", "webday7"]) {
+    for (const suffix of ["st", "ph"]) {
+      const auth = { ...kuaishou, name: `kuaishou.server.${sid}_${suffix}`, domain: ".kuaishou.com",
+        hostOnly: false, httpOnly: true, secure: true };
+      assert.ok(loginCookies("kuaishou", [auth]), auth.name);
+      const entries = loginCookies("kuaishou", [visitor, account, auth, douyin]);
+      assert.deepEqual(entries?.map(c => c.name), ["did", "userId", auth.name]);
+      assert.equal(loginCookies("douyin", [auth]), null);
+    }
+  }
+});
+
+test("Kuaishou does not accept unrelated, expired or empty webday7 markers", () => {
+  const auth = { ...kuaishou, name: "kuaishou.server.webday7_st" };
+  for (const patch of [
+    { name: "kuaishou.server.webday7" }, { name: "kuaishou.server.webday7_st_backup" },
+    { name: "kuaishou.server.webday7_id" }, { name: "other.server.webday7_st" },
+    { domain: "www.kuaishou.com.example.org" }, { domain: "passport.kuaishou.com" },
+    { path: "/passport" }, { value: "0" }, { value: "deleted" }, { value: "" }, { expirationDate: 1 }
+  ]) {
+    assert.equal(loginCookies("kuaishou", [{ ...kuaishou, name: "userId" }, { ...auth, ...patch }]), null);
+  }
+});
+
+test("a webday7 login survives restart, expires safely and preserves manual fallback", t => {
+  const { store, dir, encryption } = fixture(t);
+  t.mock.method(Date, "now", () => 100000);
+  const auth = { ...kuaishou, name: "kuaishou.server.webday7_st", expirationDate: 120 };
+  const entries = loginCookies("kuaishou", [{ ...kuaishou, name: "did" }, auth]);
+  assert.ok(entries);
+  store.save("kuaishou", entries);
+  const reopened = new LoginStore(dir, encryption);
+  assert.equal(reopened.states().kuaishou, "saved");
+  assert.equal(reopened.forDownload("kuaishou", "manual"), "did=fixture; kuaishou.server.webday7_st=fixture");
+  Date.now.mock.mockImplementation(() => 120000);
+  assert.equal(reopened.states().kuaishou, "expired");
+  assert.throws(() => reopened.forDownload("kuaishou", "manual"), /重新扫码/);
+  reopened.remove("kuaishou");
+  assert.equal(reopened.forDownload("kuaishou", "manual"), "manual");
+});
+
 test("saved sessions survive restarts, expose only state, and leave manual input intact", t => {
   const { store, dir, encryption } = fixture(t);
   assert.equal(store.forDownload("douyin", " manual "), "manual");

@@ -108,7 +108,11 @@ export async function openLogin(parent: BrowserWindow, platform: LoginPlatform, 
         if (done || page.isDestroyed() || !isLoginPage(platform, page.getURL())) return;
         const entries = loginCookies(platform, cookies);
         if (!entries) {
-          if (manual) message("尚未检测到登录状态，请在手机上确认或完成官网要求的验证。", true);
+          if (manual) {
+            message(platform === "kuaishou"
+              ? "未检测到可用的快手登录信息。若已显示头像，请刷新后再检测，或切换为手动填写。"
+              : "尚未检测到登录状态，请在手机上确认或完成官网要求的验证。", true);
+          }
           return;
         }
         store.save(platform, entries);
