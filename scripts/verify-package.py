@@ -1,5 +1,6 @@
 """Exercise the distribution as built, without using the developer's profile or port."""
 from contextlib import contextmanager
+import errno
 import json
 import os
 from pathlib import Path
@@ -19,6 +20,19 @@ from imageio_ffmpeg import get_ffmpeg_exe
 ROOT = Path(__file__).resolve().parents[1]
 VERSION = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))["version"]
 PREFIX = ROOT / "release" / f"ClipLab-{VERSION}"
+
+
+def detach_test_image(mount: Path):
+    # macOS can hold the application open briefly after its backend has exited.
+    # Only retry a busy volume. Other failures must still fail the job.
+    for delay in (0.5, 1, 2, 4):
+        result = subprocess.run(["hdiutil", "detach", mount])
+        if result.returncode != errno.EBUSY:
+            result.check_returncode()
+            return
+        time.sleep(delay)
+    # This is our private, read-only DMG mount, never a user-selected disk.
+    subprocess.run(["hdiutil", "detach", mount, "-force"], check=True)
 
 
 @contextmanager
@@ -54,7 +68,7 @@ def embedded_backend(arch: str, work: Path):
                 subprocess.run(["lipo", binary, "-verify_arch", "x86_64" if arch == "x64" else arch], check=True)
             yield backend
         finally:
-            subprocess.run(["hdiutil", "detach", mount], check=True)
+            detach_test_image(mount)
     else:
         raise RuntimeError(f"Unsupported host: {sys.platform}")
 
