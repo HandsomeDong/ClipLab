@@ -1,11 +1,14 @@
 import { lanAddress, setLan } from "./lan.js";
-import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeImage, shell } from "electron";
+import { localBackend, submitDownloads } from "./downloads.js";
+import { openLogin } from "./login-window.js";
+import { assertPlatform, LoginStore } from "./platform-login.js";
+import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeImage, safeStorage, shell, type IpcMainInvokeEvent } from "electron";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
-import type { AppConfig, BackendStartupState } from "../src/shared/types.js";
+import type { AppConfig, BackendStartupState, DownloadBatch } from "../src/shared/types.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -50,10 +53,8 @@ function currentBackendStartupSnapshot(): BackendStartupSnapshot {
 }
 
 function broadcastBackendStartupState() {
-  for (const window of BrowserWindow.getAllWindows()) {
-    if (!window.isDestroyed()) {
-      window.webContents.send(BACKEND_STARTUP_CHANNEL, backendStartupState);
-    }
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send(BACKEND_STARTUP_CHANNEL, backendStartupState);
   }
 }
 
@@ -521,7 +522,9 @@ async function createWindow() {
     mainWindow?.webContents.send(BACKEND_STARTUP_CHANNEL, backendStartupState);
   });
 
-  const devServerUrl = process.env.VITE_DEV_SERVER_URL;
+  mainWindow.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  mainWindow.webContents.on("will-navigate", event => event.preventDefault());
+  const devServerUrl = !app.isPackaged && process.env.VITE_DEV_SERVER_URL;
   if (devServerUrl) {
     mainWindow.loadURL(devServerUrl);
     mainWindow.webContents.openDevTools({ mode: "detach" });
@@ -547,15 +550,51 @@ if (!ownsProfile) {
   void startDesktop();
 }
 
+function desktopSender(event: IpcMainInvokeEvent) {
+  if (!mainWindow || mainWindow.isDestroyed() || event.sender !== mainWindow.webContents ||
+      event.senderFrame !== mainWindow.webContents.mainFrame) throw new Error("请从 ClipLab 主窗口执行此操作。");
+  return mainWindow;
+}
+
 async function startDesktop() {
   await app.whenReady();
+  const logins = new LoginStore(path.join(app.getPath("userData"), "logins"), safeStorage);
+  ipcMain.handle("login:states", event => {
+    desktopSender(event);
+    return logins.states();
+  });
+  ipcMain.handle("login:open", (event, platform: unknown) => {
+    const parent = desktopSender(event);
+    assertPlatform(platform);
+    if (!localBackend(new URL(readAppConfig().backendUrl))) throw new Error("扫码登录仅支持本机后端。");
+    return openLogin(parent, platform, logins);
+  });
+  ipcMain.handle("login:remove", (event, platform: unknown) => {
+    desktopSender(event);
+    assertPlatform(platform);
+    logins.remove(platform);
+  });
+  ipcMain.handle("downloads:submit", (event, batch: DownloadBatch) => {
+    desktopSender(event);
+    if (isManagedBackendMode() && (!backendProcess || backendProcess.exitCode !== null)) {
+      throw new Error("内置下载服务尚未就绪，请稍后重试。");
+    }
+    return submitDownloads(batch, readAppConfig(), logins);
+  });
   const currentConfig = () => ({ ...readAppConfig(), lanAddress: lanAddress() });
   if (isManagedBackendMode() && readAppConfig().lanEnabled) {
     await setLan(true, readAppConfig).catch(error => console.warn("LAN unavailable", error.message));
   }
-  ipcMain.handle("config:get", currentConfig);
+  ipcMain.handle("config:get", event => {
+    desktopSender(event);
+    return currentConfig();
+  });
   ipcMain.handle("backend:start-state:get", () => backendStartupState);
-  ipcMain.handle("config:set", async (_event, patch: Partial<AppConfig>) => {
+  ipcMain.handle("config:set", async (event, patch: Partial<AppConfig>) => {
+    desktopSender(event);
+    if (Object.keys(patch).some(key => !["lanEnabled", "downloadOutputDirectory", "douyinCookie", "kuaishouCookie"].includes(key))) {
+      throw new Error("无法更新此配置。");
+    }
     if (patch.lanEnabled !== undefined && isManagedBackendMode()) {
       await setLan(patch.lanEnabled, readAppConfig);
     }

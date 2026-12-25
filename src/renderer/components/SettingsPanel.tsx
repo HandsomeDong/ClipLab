@@ -1,6 +1,9 @@
-import { useState } from "react";
-import { Box, Check, Download, Eye, EyeOff, Folder, KeyRound, LoaderCircle, RefreshCw, Save, Smartphone } from "lucide-react";
-import type { AppConfig, ModelPackage, ServerInfo } from "../../shared/types";
+import { useEffect, useRef, useState } from "react";
+import {
+  Box, Check, CircleAlert, Download, Eye, EyeOff, Folder, KeyRound, LoaderCircle, Music2,
+  QrCode, RefreshCw, Save, ShieldCheck, Smartphone, Video
+} from "lucide-react";
+import type { AppConfig, LoginPlatform, LoginStates, ModelPackage, ServerInfo } from "../../shared/types";
 
 type CookieKey = "douyinCookie" | "kuaishouCookie";
 
@@ -17,23 +20,118 @@ interface SettingsProps {
   onSave: () => void;
   onRefreshModels: () => void;
   onDownloadModel: (modelId: string) => Promise<void>;
+  onNotice: (message: string) => void;
 }
 
-function CookieField({ name, value, onChange }: { name: string; value: string; onChange: (value: string) => void }) {
-  const [visible, setVisible] = useState(false);
-  const id = `cookie-${name}`;
+const platforms = [
+  { id: "douyin", key: "douyinCookie", label: "抖音", icon: Music2 },
+  { id: "kuaishou", key: "kuaishouCookie", label: "快手", icon: Video }
+] as const;
+
+function PlatformLogins({ config, onCookieChange, onSave, onNotice }:
+  Pick<SettingsProps, "config" | "onCookieChange" | "onSave" | "onNotice">) {
+  const [states, setStates] = useState<LoginStates | null>(null);
+  const [busy, setBusy] = useState<LoginPlatform | null>(null);
+  const [visible, setVisible] = useState<LoginPlatform | null>(null);
+  const [removing, setRemoving] = useState<typeof platforms[number] | null>(null);
+  const confirm = useRef<HTMLDialogElement>(null);
+  const refresh = () => window.cliplab.getLoginStates().then(setStates).catch(() =>
+    onNotice("登录状态读取失败，请重新打开设置。"));
+
+  useEffect(() => { void refresh(); }, []);
+  const login = async (platform: LoginPlatform, label: string) => {
+    setBusy(platform);
+    setVisible(null);
+    try {
+      const result = await window.cliplab.login(platform);
+      if (result === "saved") onNotice(label + "登录已加密保存，桌面下载时自动使用。");
+      if (result === "cancelled") onNotice("已取消登录，原有设置未变。");
+      if (result === "timeout") onNotice("登录超时，请重新打开扫码窗口。");
+      if (result === "unavailable") onNotice("系统加密服务不可用，未保存扫码信息。你仍可手动填写。");
+      if (result === "failed") onNotice("登录未能保存，请重试或手动填写 Cookie。");
+    } catch {
+      onNotice("无法打开登录窗口，请确认使用本机后端，或改用手动填写。");
+    } finally {
+      await refresh();
+      setBusy(null);
+    }
+  };
+  const remove = async () => {
+    if (!removing) return;
+    setBusy(removing.id);
+    try {
+      await window.cliplab.removeLogin(removing.id);
+      onNotice(removing.label + "扫码信息已从本机移除。");
+    } catch {
+      onNotice("未能移除登录信息，请重试。");
+    } finally {
+      await refresh();
+      setBusy(null);
+    }
+  };
+
   return (
-    <div className="cookie-field">
-      <div className="section-header">
-        <label htmlFor={id}>{name} Cookie</label>
-        <button type="button" className="icon-button" aria-label={`${visible ? "隐藏" : "显示"}${name} Cookie`}
-          onClick={() => setVisible(!visible)}>
-          {visible ? <EyeOff size={16} /> : <Eye size={16} />}
-        </button>
-      </div>
-      <textarea id={id} rows={2} value={value} onChange={event => onChange(event.target.value)}
-        className={visible ? "" : "masked"} spellCheck={false} autoComplete="off" placeholder={`粘贴${name} Cookie（可选）`} />
-    </div>
+    <section className="panel settings-panel login-panel">
+      <h3><KeyRound />平台登录</h3>
+      <p>扫码后自动填写，登录信息在本机加密保存。手填 Cookie 会自动以明文保存到本机。</p>
+      {platforms.map(platform => {
+        const { id, label, icon: Icon, key } = platform;
+        const value = config[key] || "";
+        const state = states?.[id] ?? "manual";
+        const manual = state === "manual";
+        const show = visible === id;
+        const action = manual ? "扫码登录" : "重新扫码";
+        return (
+          <section className="cookie-field" key={id} aria-label={label + "登录设置"}>
+            <div className="section-header">
+              <h4><span className={`platform-icon ${id}`}><Icon size={16} /></span>{label}
+                {state === "saved" ? <small className="login-chip"><Check size={13} />已自动填写</small>
+                  : manual && value.trim() ? <small className="login-chip manual">已手填</small> : null}
+              </h4>
+              <div className="actions">
+                {manual && <button type="button" className="icon-button" disabled={!value || !!busy}
+                  aria-label={`${show ? "隐藏" : "显示"}${label} Cookie`} aria-pressed={show}
+                  onClick={() => setVisible(show ? null : id)}>
+                  {show ? <EyeOff size={16} /> : <Eye size={16} />}
+                </button>}
+                <button type="button" className="secondary-button small scan-button" disabled={!!busy || !states}
+                  aria-label={label + action} onClick={() => login(id, label)}>
+                  {busy === id ? <LoaderCircle className="spin" /> : <QrCode />}
+                  {busy === id ? "处理中…" : action}
+                </button>
+              </div>
+            </div>
+            {manual ? (
+              <textarea id={`cookie-${label}`} aria-label={label + " Cookie"} rows={2} value={value} disabled={!!busy}
+                onChange={event => onCookieChange(key, event.target.value)} className={show ? "" : "masked"}
+                spellCheck={false} autoComplete="off" placeholder={`手动粘贴${label} Cookie（可选）`} />
+            ) : (
+              <div className={`login-record ${state === "saved" ? "" : "inactive"}`}>
+                {state === "saved" ? <ShieldCheck size={17} /> : <CircleAlert size={17} />}
+                <span>{state === "saved" ? "桌面下载将使用本次登录" :
+                  state === "expired" ? "登录已过期，请重新扫码" : "无法读取登录，请重新扫码"}</span>
+                <button className="text-button" disabled={!!busy} type="button" onClick={() => {
+                  setRemoving(platform);
+                  confirm.current?.showModal();
+                }}>切换手填</button>
+              </div>
+            )}
+          </section>
+        );
+      })}
+      {(!states || states.douyin === "manual" || states.kuaishou === "manual") && (
+        <button className="primary-button" disabled={!!busy} onClick={onSave} type="button"><Save />保存下载设置</button>
+      )}
+      <dialog ref={confirm} aria-labelledby="remove-login-title">
+        <h3 id="remove-login-title"><CircleAlert />移除{removing?.label}扫码登录？</h3>
+        <p>仅移除 ClipLab 在本机保存的扫码信息。{removing && config[removing.key]?.trim()
+          ? "之前手填的 Cookie 会重新生效。" : "之后可手动填写 Cookie，留空则不使用登录信息。"}</p>
+        <form method="dialog" className="actions">
+          <button type="submit" className="secondary-button" autoFocus>取消</button>
+          <button type="submit" className="primary-button destructive" onClick={remove}>移除并切换</button>
+        </form>
+      </dialog>
+    </section>
   );
 }
 
@@ -41,7 +139,7 @@ const modelStates = { idle: "未下载", downloading: "下载中", failed: "下�
 
 export function SettingsPanel({
   config, models, online, managed, serverInfo, lanBusy, onToggleLan, onPickDirectory,
-  onCookieChange, onSave, onRefreshModels, onDownloadModel
+  onCookieChange, onSave, onRefreshModels, onDownloadModel, onNotice
 }: SettingsProps) {
   const [pending, setPending] = useState<string[]>([]);
   const download = async (id: string) => {
@@ -56,6 +154,7 @@ export function SettingsPanel({
   return (
     <div className="settings-grid">
       <div className="settings-column">
+        <PlatformLogins config={config} onCookieChange={onCookieChange} onSave={onSave} onNotice={onNotice} />
         <section className="panel settings-panel">
           <h3><Folder />下载设置</h3>
           <div className="setting-field">
@@ -66,13 +165,6 @@ export function SettingsPanel({
             </div>
           </div>
           <div className="setting-field"><span>后端地址</span><code>{config.backendUrl}</code></div>
-        </section>
-        <section className="panel settings-panel">
-          <h3><KeyRound />平台 Cookie</h3>
-          <p>仅在解析失败时填写。输入内容会自动保存在本机。</p>
-          <CookieField name="抖音" value={config.douyinCookie || ""} onChange={value => onCookieChange("douyinCookie", value)} />
-          <CookieField name="快手" value={config.kuaishouCookie || ""} onChange={value => onCookieChange("kuaishouCookie", value)} />
-          <button className="primary-button" onClick={onSave} type="button"><Save />保存下载设置</button>
         </section>
       </div>
       <div className="settings-column">

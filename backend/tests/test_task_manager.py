@@ -1,7 +1,8 @@
 import asyncio
 
-from cliplab_backend.schemas import CreateWatermarkTaskRequest, WatermarkRegion
+from cliplab_backend.schemas import CreateDownloadTaskRequest, CreateWatermarkTaskRequest, MediaSource, WatermarkRegion
 from cliplab_backend.services.events import EventBus
+from cliplab_backend.services.resolver import ResolverService
 from cliplab_backend.services.task_manager import TaskManager
 from cliplab_backend.services.watermark import WatermarkProcessResult
 from cliplab_backend.storage.db import Database, LogRepository, TaskRepository
@@ -13,6 +14,45 @@ class StubResolverService:
 
 class StubModelManager:
     pass
+
+
+def test_login_is_available_for_resolution_and_download_but_not_persisted(tmp_path, monkeypatch):
+    service = ResolverService()
+    seen = []
+
+    def resolve(url, cookie):
+        seen.append(("resolve", cookie))
+        return MediaSource(platform="douyin", shareUrl=url, resolvedId="42", title="demo",
+                           author="demo", duration=3, downloadUrl="https://www.douyin.com/example")
+
+    def download(url, output, progress, cookie):
+        seen.append(("download", cookie))
+        raise ValueError("request header " + cookie)
+
+    monkeypatch.setattr(service.douyin, "resolve_video", resolve)
+    monkeypatch.setattr(service.douyin_downloader, "download", download)
+
+    async def scenario():
+        database = Database(tmp_path / "tasks.sqlite3")
+        manager = TaskManager(TaskRepository(database), LogRepository(database), EventBus(), service,
+                              StubWatermarkService(), StubModelManager())
+        request = CreateDownloadTaskRequest(shareUrl="https://www.douyin.com/video/42",
+                                            outputDirectory=str(tmp_path), douyinCookie="sample=private")
+        await manager.start()
+        try:
+            task = await manager.create_download_task(request)
+            await asyncio.wait_for(manager.queue.join(), timeout=5)
+            assert seen == [("resolve", "sample=private"), ("download", "sample=private")]
+            assert not request.douyinCookie
+            saved = manager.repository.get(task.id)
+            assert saved.status == "failed" and saved.metadata["hasDouyinCookie"]
+            assert "private" not in saved.model_dump_json()
+            assert all("private" not in log.model_dump_json() for log in manager.log_repository.list())
+        finally:
+            await manager.stop()
+            service.close()
+
+    asyncio.run(scenario())
 
 
 class StubWatermarkService:

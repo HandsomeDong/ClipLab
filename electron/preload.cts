@@ -1,29 +1,18 @@
 import { contextBridge, ipcRenderer } from "electron";
+import type {
+  AppConfig, BackendStartupState, BatchDownloadResponse, DownloadBatch, LoginPlatform, LoginResult, LoginStates
+} from "../src/shared/types.js" with { "resolution-mode": "import" };
 
-type AppConfig = {
-  downloadOutputDirectory: string;
-  backendUrl: string;
-  lanEnabled?: boolean;
-  lanAddress?: string;
-  douyinCookie?: string;
-  kuaishouCookie?: string;
-};
-
-type BackendStartupState = {
-  phase: "idle" | "checking" | "cleaning" | "starting" | "waiting" | "waiting_external" | "online" | "offline" | "error";
-  label: string;
-  detail: string;
-  progress: number;
-  managed: boolean;
-  updatedAt: string;
-};
-
-const api = {
+const api: Window["cliplab"] = {
   pickDirectory: () => ipcRenderer.invoke("dialog:pick-directory") as Promise<string | null>,
   pickVideoFile: () => ipcRenderer.invoke("dialog:pick-video") as Promise<string | null>,
   getAppConfig: () => ipcRenderer.invoke("config:get") as Promise<AppConfig>,
   getBackendStartupState: () => ipcRenderer.invoke("backend:start-state:get") as Promise<BackendStartupState>,
   setAppConfig: (config: Partial<AppConfig>) => ipcRenderer.invoke("config:set", config) as Promise<AppConfig>,
+  getLoginStates: () => ipcRenderer.invoke("login:states") as Promise<LoginStates>,
+  login: (platform: LoginPlatform) => ipcRenderer.invoke("login:open", platform) as Promise<LoginResult>,
+  removeLogin: (platform: LoginPlatform) => ipcRenderer.invoke("login:remove", platform) as Promise<void>,
+  submitDownloads: (batch: DownloadBatch) => ipcRenderer.invoke("downloads:submit", batch) as Promise<BatchDownloadResponse>,
   readClipboardText: () => ipcRenderer.invoke("clipboard:read-text") as Promise<string>,
   openFolder: (targetPath: string) => ipcRenderer.invoke("shell:open-folder", targetPath) as Promise<void>,
   subscribeBackendStartup: (onStateChange: (state: BackendStartupState) => void) => {

@@ -139,7 +139,7 @@ export function DownloadTips({ onSettings }: { onSettings: () => void }) {
       <ul>
         <li><ListPlus /><span>每个输入框填写一条分享文案，可自动提取其中的视频链接。</span></li>
         <li><FilePenLine /><span>文件按作品标题命名，最多保留 10 个汉字，同名时自动编号。</span></li>
-        <li><KeyRound /><span>解析失败时，可前往<button type="button" className="inline-link" onClick={onSettings}>设置</button>补充对应平台的 Cookie。</span></li>
+        <li><KeyRound /><span>解析失败时，可前往<button type="button" className="inline-link" onClick={onSettings}>设置</button>扫码登录或手动填写 Cookie。</span></li>
       </ul>
     </section>
   );

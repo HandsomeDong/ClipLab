@@ -7,7 +7,7 @@ export const pages = {
   download: { label: "链接下载", icon: Download, description: "粘贴分享文案或视频链接，批量保存到本地。" },
   watermark: { label: "去水印", icon: Eraser, description: "选择本地视频，在画面上拖动框选需要处理的区域。" },
   tasks: { label: "任务列表", icon: ListChecks, description: "跟踪下载和去水印进度，查看桌面端与手机提交的记录。" },
-  settings: { label: "设置", icon: Settings, description: "管理下载目录、平台 Cookie、局域网访问和修复模型。" }
+  settings: { label: "设置", icon: Settings, description: "管理平台登录、下载目录、局域网访问和修复模型。" }
 };
 
 export type View = keyof typeof pages;
@@ -52,7 +52,7 @@ export function Sidebar({ current, onSelect, backendStartup, backendOnline, acti
         </div>
         <div>
           <h1>ClipLab</h1>
-          <p>七里翔短视频创作工具</p>
+          <p>七里翔短视频下载工具</p>
         </div>
       </div>
       <nav aria-label="主导航">

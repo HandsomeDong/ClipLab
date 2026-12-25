@@ -12,6 +12,11 @@ import httpx
 from cliplab_backend.schemas import MediaSource
 
 
+class DouyinVisibilityError(ValueError):
+    def __init__(self):
+        super().__init__("抖音限制了这条作品的可见范围。请先在抖音中确认能否观看，或稍后重试。")
+
+
 @dataclass
 class DouyinVideo:
     aweme_id: str
@@ -79,11 +84,10 @@ class DouyinResolver:
     def _fetch_share_page_video(self, aweme_id: str, cookie: str = "") -> DouyinVideo | None:
         request = urllib.request.Request(
             f"https://www.iesdouyin.com/share/video/{aweme_id}/",
-            headers={
-                **self.MOBILE_HEADERS,
-                **({"Cookie": cookie} if cookie else {}),
-            },
+            headers=self.MOBILE_HEADERS,
         )
+        if cookie:
+            request.add_unredirected_header("Cookie", cookie)
         with urllib.request.urlopen(request, timeout=20) as response:
             html = response.read().decode("utf-8", errors="ignore")
 
@@ -93,8 +97,12 @@ class DouyinResolver:
 
         loader_data = json.loads(match.group(1)).get("loaderData", {})
         page_data = loader_data.get("video_(id)/page", {})
-        items = ((page_data.get("videoInfoRes") or {}).get("item_list") or [])
+        result = page_data.get("videoInfoRes") or {}
+        items = result.get("item_list") or []
         if not items:
+            for item in result.get("filter_list") or []:
+                if isinstance(item, dict) and item.get("filter_reason") == "status_audit_self_see":
+                    raise DouyinVisibilityError()
             return None
 
         item = items[0]
@@ -131,11 +139,33 @@ class DouyinDownloader:
         "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/139.0.0.0 Safari/537.36"
     )
 
+    @staticmethod
+    def _cookie_input(cookie: str) -> str:
+        # A Netscape cookie stream lets curl apply HTTPS and domain matching at
+        # every redirect. Never put a session in argv or in a temporary file.
+        domains = (".douyin.com", ".iesdouyin.com", ".douyinvod.com", "aweme.snssdk.com")
+        if not cookie.isascii() or not cookie.isprintable():
+            raise ValueError("抖音 Cookie 含有无效字符。")
+        lines = ["# Netscape HTTP Cookie File"]
+        for item in cookie.split(";"):
+            name, sep, value = item.strip().partition("=")
+            if not sep or not name or " " in name:
+                continue
+            for domain in domains:
+                subdomains = "TRUE" if domain.startswith(".") else "FALSE"
+                lines.append(f"{domain}\t{subdomains}\t/\tTRUE\t0\t{name}\t{value}")
+        if len(lines) == 1:
+            raise ValueError("请检查抖音 Cookie 格式。")
+        return "\n".join(lines) + "\n"
+
     def download(self, url: str, output_path: str, progress_callback: callable | None = None, cookie: str = "") -> str:
         output = Path(output_path)
         output.parent.mkdir(parents=True, exist_ok=True)
         command = [
             "curl",
+            "-q",
+            "--proto",
+            "=http,https",
             "-L",
             "--fail",
             "--silent",
@@ -147,13 +177,14 @@ class DouyinDownloader:
             "-o",
             str(output),
         ]
-        if cookie:
-            command.extend(["-H", f"Cookie: {cookie}"])
-        command.append(url)
+        cookie_input = self._cookie_input(cookie) if cookie else None
+        if cookie_input:
+            command.extend(["--cookie", "-"])
+        command.extend(["--", url])
 
         if progress_callback:
             progress_callback(20)
-        completed = subprocess.run(command, capture_output=True, text=True)
+        completed = subprocess.run(command, input=cookie_input, capture_output=True, text=True)
         if completed.returncode != 0:
             raise ValueError(completed.stderr.strip() or "抖音视频下载失败。")
         if progress_callback:

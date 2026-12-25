@@ -165,6 +165,8 @@ class TaskManager:
                     errorMessage=str(error),
                 )
             finally:
+                if isinstance(item.payload, CreateDownloadTaskRequest):
+                    item.payload.douyinCookie = item.payload.kuaishouCookie = ""
                 self.queue.task_done()
 
     def _run_download(

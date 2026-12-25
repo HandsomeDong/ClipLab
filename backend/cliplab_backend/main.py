@@ -24,7 +24,7 @@ from cliplab_backend.schemas import (
 )
 from cliplab_backend.services.events import EventBus
 from cliplab_backend.services.model_manager import ModelManager
-from cliplab_backend.services.resolver import ResolverService
+from cliplab_backend.services.resolver import ResolverService, detect_platform, extract_share_url
 from cliplab_backend.services.server_info import build_server_info
 from cliplab_backend.services.task_manager import TaskManager
 from cliplab_backend.services.watermark import WatermarkService
@@ -142,12 +142,13 @@ async def create_batch_download_tasks(payload: CreateBatchDownloadRequest, reque
             if not normalized:
                 continue
             try:
+                platform = detect_platform(extract_share_url(normalized) or "")
                 task = await task_manager.create_download_task(
                     CreateDownloadTaskRequest(
                         shareUrl=normalized,
                         outputDirectory=output_dir,
-                        douyinCookie=payload.douyinCookie,
-                        kuaishouCookie=payload.kuaishouCookie,
+                        douyinCookie=payload.douyinCookie if platform == "douyin" else "",
+                        kuaishouCookie=payload.kuaishouCookie if platform == "kuaishou" else "",
                     )
                 )
                 tasks.append(task)

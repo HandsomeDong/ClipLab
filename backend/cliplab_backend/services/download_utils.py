@@ -10,7 +10,9 @@ _CHINESE_CHAR_PATTERN = re.compile(r"[\u4e00-\u9fff]")
 
 
 def extract_urls(text: str) -> list[str]:
-    return [normalize_extracted_url(url) for url in _URL_PATTERN.findall(text or "")]
+    # Some chat applications escape the colon in a pasted share link.
+    normalized = re.sub(r"(https?)\\://", r"\1://", text or "", flags=re.IGNORECASE)
+    return [normalize_extracted_url(url) for url in _URL_PATTERN.findall(normalized)]
 
 
 def normalize_extracted_url(url: str) -> str:

@@ -82,6 +82,7 @@ jobs:
       - run: npm ci
       - run: uv sync --project backend --locked --extra dev
       - run: npm run lint
+      - run: npm run test:desktop
       - name: Test backend with isolated data
         env:
           CLIPLAB_APP_DATA: ${{ runner.temp }}/cliplab-tests
@@ -134,6 +135,12 @@ jobs:
           for file in "${files[@]}"; do test -s "$file"; done
           sha256sum "${files[@]}" > SHA256SUMS.txt
           cat > notes.md <<'NOTES'
+          ## 平台登录
+
+          - 在「设置 → 平台登录」中选择抖音或快手扫码登录。在官网点「登录」并用手机确认，成功后自动加密保存到本机。额外验证以平台提示为准。
+          - 保留手填 Cookie，手填内容仍以明文保存在本机。选择「切换手填」可以移除该平台的扫码记录。
+          - 解析和下载均支持对应平台的 Cookie。手机提交的任务不会使用桌面登录信息。
+
           ## 选择适合你的版本
 
           - Windows x64 可下载安装程序 `Setup.exe`，或完整解压便携版 `.zip` 后运行 `ClipLab.exe`。

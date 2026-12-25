@@ -29,7 +29,7 @@ The downloads bundle Python and FFmpeg. Windows builds are unsigned. Mac builds 
 - Uses the post title as the output filename
 - Truncates titles after `10` Chinese characters
 - Avoids overwriting by auto-renaming duplicate files
-- Optional `Douyin Cookie` / `Kuaishou Cookie` fallback in Settings
+- Official-site QR sign-in or manual cookies for Douyin and Kuaishou
 - Manual watermark-area selection for local videos
 - LAN `/remote` page for submitting download tasks from mobile devices
 - SQLite-backed task/log persistence with SSE task updates
@@ -37,8 +37,7 @@ The downloads bundle Python and FFmpeg. Windows builds are unsigned. Mac builds 
 ## Current Scope
 
 - Only single-post downloads for Douyin and Kuaishou are implemented
-- QR-code login is not implemented
-- Download tries the no-login path first; cookies are only a fallback
+- Saved sessions are for desktop downloads. Post visibility restrictions still apply after sign-in.
 - The base build uses the built-in temporal repair algorithm. Optional PyTorch runtimes and model weights are separate.
 
 ## Tech Stack
@@ -117,6 +116,7 @@ npm run stop
 npm run dev
 npm run dev:lan
 npm run lint
+npm run test:desktop
 npm run build
 npm run package
 npm run stop
@@ -142,16 +142,19 @@ Supported input forms include:
 - Kuaishou share text
 - mixed text containing one valid supported URL
 
-### Cookie fallback
+### Platform sign-in
 
-No login is required by default.
+Public posts can be tried without signing in. Open **Settings → Platform sign-in (平台登录)** to manage Douyin and Kuaishou separately.
 
-If you hit platform restrictions, you can manually fill cookies in `Settings`:
+1. Select **扫码登录** next to the platform, click **登录** on its official site, scan the code with the mobile app and complete any verification requested by the site.
+2. The window closes when a session is detected. **已自动填写** indicates a saved session. If the window stays open, select **检测登录**. Cancelling or reaching the five-minute timeout preserves the previous settings.
+3. **重新扫码** updates the session. **切换手填 → 移除并切换** deletes the local sign-in record and restores the previous manual cookie. Clear the manual field to use anonymous mode.
 
-- `Douyin Cookie`
-- `Kuaishou Cookie`
+![Example sign-in settings with simulated data](./docs/images/platform-login.png)
 
-Cookies are automatically saved to the local configuration file. Hiding them on screen does not encrypt them. Keep this file private.
+Each sign-in uses an isolated, temporary window. ClipLab saves the session under `logins/` in your application data directory using OS-backed encryption. It does not import cookies from other browsers. **Manually entered cookies are still saved in plain text** in `config.json`. The eye button only controls visibility. Keep your application data private. The installer and portable build share the same user profile.
+
+The desktop app sends login data only to a loopback backend. The resolver and downloader scope cookies to the matching platform's HTTPS hosts and recheck redirects. Mobile submissions do not inherit desktop credentials. The platform controls sign-in options, additional verification and post visibility. Sign in again if the platform revokes your session early.
 
 ### Watermark removal
 
@@ -234,10 +237,11 @@ Development uses the project’s `app-data/` directory by default. Packaged buil
 
 ## Validation
 
-### TypeScript / Electron type check
+### TypeScript checks and desktop sign-in tests
 
 ```bash
 npm run lint
+npm run test:desktop
 ```
 
 ### Backend tests
@@ -248,28 +252,28 @@ uv run --project backend --locked --extra dev python -m pytest -q backend/tests
 
 ## Automated builds and releases
 
-The [Desktop packages workflow](.github/workflows/desktop-release.yml) runs on pushes to `main`, manual dispatches, and pushes of `v*` tags. Branch and manual runs only produce test artifacts, retained for seven days. Release tags must match the version in `package.json`, for example `v0.1.0`.
+The [Desktop packages workflow](.github/workflows/desktop-release.yml) runs on pushes to `main`, manual dispatches, and pushes of `v*` tags. Branch and manual runs only produce test artifacts, retained for seven days. Release tags must match the version in `package.json`, for example `v0.1.1`.
 
-Native Windows x64, macOS arm64, and macOS x64 runners install locked dependencies, run TypeScript checks and Python tests, then build the icons, embedded backend, and desktop packages. Verification starts the backend from the ZIP or DMG with a temporary profile and local port. It processes a test clip with a Chinese filename and checks that both output streams decode.
+Native Windows x64, macOS arm64, and macOS x64 runners install locked dependencies, run TypeScript checks, desktop sign-in tests and Python tests, then build the icons, embedded backend, and desktop packages. Verification starts the backend from the ZIP or DMG with a temporary profile and local port. It processes a test clip with a Chinese filename and checks that both output streams decode.
 
 If a push to `main` passed this workflow on the exact tagged commit and all three artifacts are still available, the release uses those tested packages. Otherwise the tag triggers fresh builds. If GitHub could not assign a Mac runner, retry just that job in Actions.
 
 Only after all three builds pass does the release job use the built-in `GITHUB_TOKEN` with repository write access. It checks the tag and all four files and publishes them with a SHA-256 manifest. Build jobs have read-only repository access.
 
-For example, to prepare the next patch release from `0.1.0`, update the version and push the commit first.
+For example, to prepare the next patch release from `0.1.1`, update the version and push the commit first.
 
 ```bash
 npm version patch --no-git-tag-version
 git add package.json package-lock.json
-git commit -m "chore: prepare v0.1.1"
+git commit -m "chore: prepare v0.1.2"
 git push origin main
 ```
 
 When the three builds pass, tag that same commit and push the tag.
 
 ```bash
-git tag v0.1.1
-git push origin v0.1.1
+git tag v0.1.2
+git push origin v0.1.2
 ```
 
 Retry transient failures in Actions. If changes are needed after publication, use a new version and keep existing tags and releases intact.
@@ -294,15 +298,6 @@ uv run --project backend --locked python scripts/verify-package.py x64
 - Downloads use system `curl`. Optional models require additional runtime dependencies and weights.
 - If audio merging fails after watermark removal, ClipLab keeps the silent video and shows a warning in the task list and logs.
 
-## Verified Download Samples
-
-The current code has already been validated locally with:
-
-- the Douyin sample share text you provided
-- the Kuaishou sample share text you provided
-
-Both resolved and downloaded successfully as MP4 files.
-
 ## Troubleshooting
 
 ### `ffmpeg` not found
@@ -313,7 +308,7 @@ Both resolved and downloaded successfully as MP4 files.
 ### Douyin parse failure
 
 - retry once
-- if it still fails, fill in a Douyin cookie in Settings and try again
+- if sign-in is required, scan the code or enter a cookie in Settings. If visibility is restricted, check the post in Douyin.
 
 ### Port `8765` is occupied
 

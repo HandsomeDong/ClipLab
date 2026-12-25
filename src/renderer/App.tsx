@@ -12,7 +12,6 @@ import { useTaskEvents } from "./hooks/useTaskEvents";
 import type {
   AppConfig,
   BackendStartupState,
-  BatchDownloadResponse,
   ClearHistoryResponse,
   LogRecord,
   ModelPackage,
@@ -270,15 +269,7 @@ export default function App() {
 
     setDownloadLoading(true);
     try {
-      const response = await fetchJson<BatchDownloadResponse>(`${backendUrl}/api/tasks/download/batch`, {
-        method: "POST",
-        body: JSON.stringify({
-          shareUrls: nonEmptyInputs,
-          outputDirectory,
-          douyinCookie: config.douyinCookie || "",
-          kuaishouCookie: config.kuaishouCookie || ""
-        })
-      });
+      const response = await window.cliplab.submitDownloads({ shareUrls: nonEmptyInputs, outputDirectory });
       if (response.tasks.length > 0) {
         // The SSE stream can report a task before the HTTP response arrives.
         setTasks(current => {
@@ -773,7 +764,8 @@ export default function App() {
         {view === "settings" && (
           <SettingsPanel config={config} models={models} online={backendOnline} managed={backendStartup.managed}
             serverInfo={serverInfo} lanBusy={lanBusy} onToggleLan={toggleLan} onPickDirectory={onPickDownloadOutputDir}
-            onCookieChange={onCookieChange} onSave={onSaveConfig} onRefreshModels={refreshModels} onDownloadModel={onDownloadModel} />
+            onCookieChange={onCookieChange} onSave={onSaveConfig} onRefreshModels={refreshModels} onDownloadModel={onDownloadModel}
+            onNotice={setNotice} />
         )}
       </main>
       {notice && (

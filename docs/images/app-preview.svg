@@ -30,7 +30,7 @@
   </g>
 
   <text x="102" y="118" fill="#1E2740" font-size="28" font-family="Arial, PingFang SC, sans-serif" font-weight="700">ClipLab</text>
-  <text x="102" y="146" fill="#7182A0" font-size="17" font-family="Arial, PingFang SC, sans-serif">七里翔短视频创作工具</text>
+  <text x="102" y="146" fill="#7182A0" font-size="17" font-family="Arial, PingFang SC, sans-serif">七里翔短视频下载工具</text>
 
   <rect x="24" y="186" width="264" height="56" rx="18" fill="#E7F1EF"/>
   <text x="42" y="220" fill="#0B6D62" font-size="21" font-family="Arial, PingFang SC, sans-serif" font-weight="700">链接下载</text>
@@ -64,7 +64,7 @@
   <text x="832" y="498" text-anchor="middle" fill="#344660" font-size="16" font-family="Arial, PingFang SC, sans-serif" font-weight="700">删除</text>
 
   <rect x="410" y="530" width="456" height="128" rx="18" fill="#FFFDF8" stroke="#E89500" stroke-width="3"/>
-  <text x="430" y="570" fill="#1F1F1F" font-size="13" font-family="Arial, PingFang SC, sans-serif">https://v.kuaishou.com/KvGL1atJ 神降 "圆头耄耋 "整活</text>
+  <text x="430" y="570" fill="#1F1F1F" font-size="13" font-family="Arial, PingFang SC, sans-serif">https://v.kuaishou.com/example/ 神降 "圆头耄耋 "整活</text>
   <text x="430" y="600" fill="#1F1F1F" font-size="13" font-family="Arial, PingFang SC, sans-serif">"抽象 "壁纸 该作品在快手被播放过4.8万次，点击链接，打</text>
   <text x="430" y="630" fill="#1F1F1F" font-size="13" font-family="Arial, PingFang SC, sans-serif">开【快手】直接观看！</text>
 
@@ -76,7 +76,7 @@
   <text x="516" y="768" text-anchor="middle" fill="#344660" font-size="18" font-family="Arial, PingFang SC, sans-serif" font-weight="700">添加</text>
   <text x="643" y="768" text-anchor="middle" fill="#344660" font-size="18" font-family="Arial, PingFang SC, sans-serif" font-weight="700">粘贴最后一项</text>
   <text x="808" y="768" text-anchor="middle" fill="#344660" font-size="18" font-family="Arial, PingFang SC, sans-serif" font-weight="700">选择输出目录</text>
-  <text x="386" y="810" fill="#344660" font-size="14" font-family="Arial, PingFang SC, sans-serif">当前输出目录：/Users/yuhaidong/Projects/test</text>
+  <text x="386" y="810" fill="#344660" font-size="14" font-family="Arial, PingFang SC, sans-serif">当前输出目录：~/Movies/ClipLab</text>
 
   <text x="1000" y="362" fill="#1E2740" font-size="24" font-family="Arial, PingFang SC, sans-serif" font-weight="700">下载说明</text>
   <rect x="1000" y="382" width="522" height="258" rx="20" fill="#FFFFFF" stroke="#DDE4EF"/>
@@ -84,8 +84,8 @@
   <text x="1022" y="458" fill="#2C3C57" font-size="15" font-family="Arial, PingFang SC, sans-serif">接。</text>
   <text x="1022" y="520" fill="#2C3C57" font-size="15" font-family="Arial, PingFang SC, sans-serif">文件名会优先使用作品标题；标题超过 10 个汉字时会自动截</text>
   <text x="1022" y="548" fill="#2C3C57" font-size="15" font-family="Arial, PingFang SC, sans-serif">断。</text>
-  <text x="1022" y="610" fill="#2C3C57" font-size="15" font-family="Arial, PingFang SC, sans-serif">如果某个平台后续触发风控，可在设置页填写对应 Cookie 作为</text>
-  <text x="1022" y="638" fill="#2C3C57" font-size="15" font-family="Arial, PingFang SC, sans-serif">兜底。</text>
+  <text x="1022" y="610" fill="#2C3C57" font-size="15" font-family="Arial, PingFang SC, sans-serif">需要登录时，可以在设置页扫码登录，也可以手动填写</text>
+  <text x="1022" y="638" fill="#2C3C57" font-size="15" font-family="Arial, PingFang SC, sans-serif">对应平台的 Cookie。</text>
   <text x="1022" y="700" fill="#2C3C57" font-size="15" font-family="Arial, PingFang SC, sans-serif">任务提交后会自动切到任务列表，你可以在那里查看实时进度和</text>
   <text x="1022" y="728" fill="#2C3C57" font-size="15" font-family="Arial, PingFang SC, sans-serif">失败原因。</text>
 

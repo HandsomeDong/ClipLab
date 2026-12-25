@@ -37,6 +37,8 @@ backend/.mypy_cache/
 .uv-cache/
 app-data/
 backend/app-data/
+logins/*.bin
+logins/*.bin.*.tmp
 models-cache/
 *.log
 *.sqlite

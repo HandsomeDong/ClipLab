@@ -1,6 +1,6 @@
 {
   "name": "cliplab",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "ClipLab desktop tools for video downloads and watermark removal.",
   "author": "HandsomeDong",
@@ -23,6 +23,7 @@
     "build:backend:binary": "node scripts/build-backend-binary.mjs",
     "prepare:icons": "node scripts/prepare-app-icons.mjs",
     "lint": "tsc --noEmit && tsc -p tsconfig.electron.json --noEmit",
+    "test:desktop": "npm run build:electron && node --test tests/platform-login.test.mjs",
     "package": "node scripts/package-desktop.mjs",
     "package:mac": "node scripts/package-desktop.mjs --platform=mac",
     "package:win": "node scripts/package-desktop.mjs --platform=win"

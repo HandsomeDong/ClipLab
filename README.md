@@ -2,7 +2,7 @@
 
 [English README](./README_EN.md)
 
-ClipLab 是一款适用于 Windows 和 macOS 的本地视频工具。粘贴分享文案即可批量下载原视频，也可以为本地视频框选去水印区域。桌面端使用 Electron、React 和 TypeScript，后端使用 FastAPI。
+ClipLab（七里翔短视频下载工具）适用于 Windows 和 macOS。粘贴分享文案即可批量下载原视频，也可以为本地视频框选去水印区域。桌面端使用 Electron、React 和 TypeScript，后端使用 FastAPI。
 
 [下载最新版本](https://github.com/HandsomeDong/ClipLab/releases/latest) · [查看自动构建](https://github.com/HandsomeDong/ClipLab/actions/workflows/desktop-release.yml) · [发布流程](#自动打包与发布)
 
@@ -29,7 +29,7 @@ ClipLab 是一款适用于 Windows 和 macOS 的本地视频工具。粘贴分�
 - 下载文件名优先使用作品标题
 - 标题超过 `10` 个汉字时自动截断
 - 同名文件自动避让，避免覆盖
-- 设置页支持可选的 `Douyin Cookie` / `Kuaishou Cookie` 兜底
+- 抖音和快手均可通过官网扫码登录，也可手动填写 Cookie
 - 支持本地视频手动框选区域去水印
 - 支持在可信局域网用手机打开 `/remote` 提交下载任务并查看进度
 - SQLite 持久化任务和日志，SSE 实时推送任务状态
@@ -37,8 +37,7 @@ ClipLab 是一款适用于 Windows 和 macOS 的本地视频工具。粘贴分�
 ## 当前实现边界
 
 - 下载链路目前只实现了抖音、快手单作品下载
-- 不支持二维码登录
-- 默认优先走免登录下载；只有遇到风控或解析失败时，才建议在设置页填写 Cookie
+- 登录信息仅供桌面端使用。登录后仍须遵守平台对作品设置的访问权限。
 - 基础版本使用内置时序修复，不包含可选的 PyTorch 环境和模型权重
 
 ## 技术栈
@@ -121,6 +120,7 @@ npm run stop
 npm run dev
 npm run dev:lan
 npm run lint
+npm run test:desktop
 npm run build
 npm run package
 npm run stop
@@ -146,17 +146,19 @@ uv run --project backend --locked --extra dev python -m pytest -q backend/tests
 - 快手分享文案
 - 一段话里夹带一个有效视频链接的文本
 
-### Cookie 兜底
+### 平台登录
 
-默认不需要登录。
+未配置时可以直接尝试下载公开作品。需要登录时，打开 **设置 → 平台登录**，分别管理抖音和快手。
 
-如果遇到这些情况，可以在“设置”页填写 Cookie：
+1. 点击对应平台的 **扫码登录**，在官网点击“登录”，选择扫码并用手机确认。遇到安全验证时按官网提示完成。
+2. 检测成功后，弹窗会关闭，设置页显示“已自动填写”。登录已完成而窗口仍未关闭时，可点 **检测登录**。取消或五分钟超时会保留原记录。
+3. **重新扫码** 可以更新登录。选择 **切换手填 → 移除并切换** 会删除本机扫码记录，之前手填的 Cookie 会重新生效。手填框留空时使用未登录模式。
 
-- 抖音解析失败
-- 平台触发风控
-- 下载地址返回异常
+![平台登录设置示例，使用模拟数据](./docs/images/platform-login.png)
 
-Cookie 输入后自动保存到本机配置文件。默认隐藏显示，点眼睛图标可查看。隐藏显示不提供加密，请勿分享配置文件。
+扫码窗口使用独立的临时会话。ClipLab 通过系统加密服务将登录信息保存到当前用户应用数据目录下的 `logins/`，不会读取其他浏览器的 Cookie。**手填的 Cookie 保留原来的明文自动保存方式**，眼睛图标只控制显示。请勿分享 `config.json` 或应用数据目录。安装版和便携版共用同一用户的设置。
+
+桌面端只向本机后端提交登录信息。解析和下载时按平台匹配 HTTPS 地址，跳转到无关域名时不携带登录信息。手机提交的任务不使用桌面端的 Cookie。扫码方式、额外验证和作品可见范围由平台决定。平台提前撤销登录时，请重新扫码。
 
 ### 去水印
 
@@ -245,10 +247,11 @@ ClipLab/
 
 ## 测试与校验
 
-### TypeScript / Electron 类型检查
+### TypeScript 类型检查和桌面登录测试
 
 ```bash
 npm run lint
+npm run test:desktop
 ```
 
 ### 后端测试
@@ -262,25 +265,25 @@ uv run --project backend --locked --extra dev python -m pytest -q backend/tests
 工作流位于 [desktop-release.yml](.github/workflows/desktop-release.yml)。
 
 - 推送到 `main` 或从 Actions 手动运行 **Desktop packages** 会生成测试包，保留 7 天。
-- 推送形如 `v0.1.0` 的 Git 标签时，工作流先检查标签是否与 `package.json` 的 `version` 一致。
+- 推送形如 `v0.1.1` 的 Git 标签时，工作流先检查标签是否与 `package.json` 的 `version` 一致。
 - 若 `main` 上同一提交已通过本工作流的全部检查，且三个构建包均未过期，标签会直接发布这批已验证的文件。否则会重新构建。遇到 GitHub 没有分配到 Mac 主机时，可在 Actions 中单独重试未完成的任务。
-- 三台原生运行器分别执行依赖还原、类型检查、后端测试、图标生成、PyInstaller 和 electron-builder 打包。验证脚本从 ZIP / DMG 启动包内后端，使用临时数据目录和随机本地端口，提交中文路径的测试视频并检查输出画面和音轨能否解码。
+- 三台原生运行器分别执行依赖还原、类型检查、桌面登录测试、后端测试、图标生成、PyInstaller 和 electron-builder 打包。验证脚本从 ZIP / DMG 启动包内后端，使用临时数据目录和随机本地端口，提交中文路径的测试视频并检查输出画面和音轨能否解码。
 - 三项全部成功后，独立的发布任务核对标签指向和四个文件，再附加 SHA-256 清单，一次性发布 GitHub Release。构建任务只有仓库读取权限，发布任务使用 GitHub 自动提供的 `GITHUB_TOKEN`，无需个人令牌。
 
-例如，从 `0.1.0` 发布下一个补丁版本时，先更新版本并推送代码。
+例如，从 `0.1.1` 发布下一个补丁版本时，先更新版本并推送代码。
 
 ```bash
 npm version patch --no-git-tag-version
 git add package.json package-lock.json
-git commit -m "chore: prepare v0.1.1"
+git commit -m "chore: prepare v0.1.2"
 git push origin main
 ```
 
 确认该提交在 Actions 的三个构建均通过后，在同一提交上执行
 
 ```bash
-git tag v0.1.1
-git push origin v0.1.1
+git tag v0.1.2
+git push origin v0.1.2
 ```
 
 网络等临时故障可在 Actions 重试。若需要改代码，请修复后使用新版本号，保留已发布的版本和标签。
@@ -305,13 +308,6 @@ uv run --project backend --locked python scripts/verify-package.py x64
 - 下载链路会调用系统的 `curl`。高级模型另需安装运行环境和权重。
 - 如果去水印时音轨合并失败，任务会保留静音结果，并在任务列表和日志中显示警告。
 
-## 已验证的下载样例
-
-当前代码已在本地验证以下两条分享文案可以成功下载到原视频：
-
-- 你提供的抖音分享文案
-- 你提供的快手分享文案
-
 ## 故障排查
 
 ### 1. `ffmpeg` 找不到
@@ -322,7 +318,7 @@ uv run --project backend --locked python scripts/verify-package.py x64
 ### 2. 抖音解析失败
 
 - 先重试一次
-- 如果仍失败，在设置页填写抖音 Cookie 再试
+- 需要登录时，在设置页为抖音扫码或手填 Cookie。若提示作品可见范围受限，先在抖音确认能否观看。
 
 ### 3. 端口 `8765` 被占用
 

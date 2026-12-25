@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Literal
 
@@ -9,6 +10,30 @@ import yaml
 from lxml import html as lxml_html
 
 from cliplab_backend.schemas import MediaSource
+
+
+@contextmanager
+def _request_client(shared: httpx.Client, cookie: str, *, media: bool = False):
+    if not cookie:
+        yield shared
+        return
+
+    if not cookie.isascii() or not cookie.isprintable():
+        raise ValueError("快手 Cookie 含有无效字符。")
+    domains = ("kuaishou.com", "kwaicdn.com") if media else ("kuaishou.com",)
+
+    def scope_cookie(request: httpx.Request):
+        # HTTPX runs this hook again after every redirect.
+        url = request.url
+        request.headers.pop("Cookie", None)
+        if (url.scheme == "https" and url.port is None and not url.userinfo
+                and any(url.host == d or url.host.endswith("." + d) for d in domains)):
+            request.headers["Cookie"] = cookie
+
+    # Never retain authenticated responses in the shared anonymous / LAN client.
+    with httpx.Client(timeout=60.0 if media else 30.0, follow_redirects=True,
+                      event_hooks={"request": [scope_cookie]}) as client:
+        yield client
 
 
 @dataclass
@@ -102,12 +127,12 @@ class KuaishouResolver:
 
     def resolve_short_url(self, url: str, cookie: str = "") -> str:
         """解析短链接，获取真实视频 URL"""
-        headers = self.PC_HEADERS | ({"Cookie": cookie} if cookie else {})
-        response = self.client.get(url, headers=headers)
+        with _request_client(self.client, cookie) as client:
+            response = client.get(url, headers=self.PC_HEADERS)
         response.raise_for_status()
         return str(response.url)
 
-    def _extract_video_id_from_url(self, url: str, cookie: str = "") -> str | None:
+    def _extract_video_id_from_url(self, url: str, cookie: str = "", *, follow_short: bool = True) -> str | None:
         """从 URL 中提取视频 ID"""
         # PC 视频页: /short-video/{video_id}
         match = self.PC_DETAIL_PATTERN.search(url)
@@ -124,9 +149,9 @@ class KuaishouResolver:
             return match.group(1)
 
         # 已经是短链接，重定向后解析
-        if "v.kuaishou.com" in url:
+        if follow_short and self.SHORT_URL_PATTERN.match(url):
             resolved = self.resolve_short_url(url, cookie)
-            return self._extract_video_id_from_url(resolved, cookie)
+            return self._extract_video_id_from_url(resolved, follow_short=False)
 
         return None
 
@@ -139,8 +164,8 @@ class KuaishouResolver:
 
     def fetch_web_page(self, url: str, cookie: str = "") -> str:
         """获取网页内容"""
-        headers = self.PC_HEADERS | ({"Cookie": cookie} if cookie else {})
-        response = self.client.get(url, headers=headers)
+        with _request_client(self.client, cookie) as client:
+            response = client.get(url, headers=self.PC_HEADERS)
         response.raise_for_status()
         return response.text
 
@@ -316,7 +341,8 @@ class KuaishouResolver:
     def resolve_video(self, url: str, cookie: str = "") -> MediaSource | None:
         """解析视频 URL，返回 MediaSource"""
         video_id = self._extract_video_id_from_url(url, cookie)
-        if not video_id:
+        video_id = (video_id or "").split("#", 1)[0].rstrip("/")
+        if not re.fullmatch(r"[a-zA-Z0-9_-]+", video_id):
             return None
 
         # 构建干净的 URL，不带查询参数
@@ -324,8 +350,8 @@ class KuaishouResolver:
 
         try:
             # 使用移动端 headers 获取页面，移动版页面包含直接的视频 CDN URL
-            headers = self.MOBILE_HEADERS | ({"Cookie": cookie} if cookie else {})
-            response = self.client.get(full_url, headers=headers)
+            with _request_client(self.client, cookie) as client:
+                response = client.get(full_url, headers=self.MOBILE_HEADERS)
             response.raise_for_status()
             html = response.text
 
@@ -402,10 +428,7 @@ class KuaishouDownloader:
             "Accept-Encoding": "identity",  # 不压缩，方便下载
             "Referer": "https://www.kuaishou.com",
         }
-        if cookie:
-            headers["Cookie"] = cookie
-
-        with self.client.stream("GET", url, headers=headers) as response:
+        with _request_client(self.client, cookie, media=True) as client, client.stream("GET", url, headers=headers) as response:
             response.raise_for_status()
             total_size = int(response.headers.get("Content-Length", 0))
             downloaded = 0

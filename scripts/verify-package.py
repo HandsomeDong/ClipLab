@@ -22,6 +22,33 @@ VERSION = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))["versi
 PREFIX = ROOT / "release" / f"ClipLab-{VERSION}"
 
 
+def check_desktop_files(archive):
+    # ASAR headers contain a length-prefixed JSON directory tree.
+    prefix = archive.read(16)
+    size = int.from_bytes(prefix[12:16], "little")
+    files = json.loads(archive.read(size))["files"]
+    for relative in (
+        "dist/index.html", "dist/remote.html", "dist/login.html",
+        "dist-electron/electron/main.js", "dist-electron/electron/preload.cjs",
+        "dist-electron/electron/login-preload.cjs", "dist-electron/electron/login-window.js",
+        "dist-electron/electron/platform-login.js", "dist-electron/electron/downloads.js",
+    ):
+        entry = {"files": files}
+        for part in relative.split("/"):
+            entry = entry["files"][part]
+        if not entry["size"]:
+            raise RuntimeError(f"Empty application file: {relative}")
+
+    def check_names(entries):
+        for name, entry in entries.items():
+            if name.lower() in {"cookies", "cliplab.sqlite3", "douyin.bin", "kuaishou.bin", "local state"}:
+                raise RuntimeError(f"User data in application archive: {name}")
+            if "files" in entry:
+                check_names(entry["files"])
+
+    check_names(files)
+
+
 def detach_test_image(mount: Path):
     # macOS can hold the application open briefly after its backend has exited.
     # Only retry a busy volume. Other failures must still fail the job.
@@ -49,6 +76,8 @@ def embedded_backend(arch: str, work: Path):
                     raise RuntimeError(f"Empty file in portable package: {name}")
             if bad_file := package.testzip():
                 raise RuntimeError(f"Invalid ZIP entry: {bad_file}")
+            with package.open("resources/app.asar") as archive:
+                check_desktop_files(archive)
             for name in package.namelist():
                 if name.startswith("resources/backend/dist/"):
                     package.extract(name, work)
@@ -62,7 +91,8 @@ def embedded_backend(arch: str, work: Path):
             app = mount / "ClipLab.app"
             subprocess.run(["codesign", "--verify", "--deep", "--strict", app], check=True)
             resources = app / "Contents/Resources"
-            (resources / "app.asar").stat()
+            with (resources / "app.asar").open("rb") as archive:
+                check_desktop_files(archive)
             backend = resources / "backend/dist/cliplab-backend"
             for binary in (app / "Contents/MacOS/ClipLab", backend):
                 subprocess.run(["lipo", binary, "-verify_arch", "x86_64" if arch == "x64" else arch], check=True)

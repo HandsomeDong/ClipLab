@@ -16,6 +16,16 @@ export interface AppConfig {
   kuaishouCookie?: string;
 }
 
+export type LoginPlatform = "douyin" | "kuaishou";
+export type LoginState = "manual" | "saved" | "expired" | "unavailable";
+export type LoginStates = Record<LoginPlatform, LoginState>;
+export type LoginResult = "saved" | "cancelled" | "timeout" | "unavailable" | "failed";
+
+export interface DownloadBatch {
+  shareUrls: string[];
+  outputDirectory: string;
+}
+
 export type BackendStartupPhase =
   | "idle"
   | "checking"
@@ -134,6 +144,10 @@ declare global {
       getAppConfig: () => Promise<AppConfig>;
       getBackendStartupState: () => Promise<BackendStartupState>;
       setAppConfig: (config: Partial<AppConfig>) => Promise<AppConfig>;
+      getLoginStates: () => Promise<LoginStates>;
+      login: (platform: LoginPlatform) => Promise<LoginResult>;
+      removeLogin: (platform: LoginPlatform) => Promise<void>;
+      submitDownloads: (batch: DownloadBatch) => Promise<BatchDownloadResponse>;
       readClipboardText: () => Promise<string>;
       openFolder: (path: string) => Promise<void>;
       subscribeBackendStartup: (onStateChange: (state: BackendStartupState) => void) => () => void;
