@@ -19,6 +19,10 @@ class StubModelManager:
 def test_login_is_available_for_resolution_and_download_but_not_persisted(tmp_path, monkeypatch):
     service = ResolverService()
     seen = []
+    # macOS creates pytest directories under /private/var. Check the actual
+    # fixture value, independent of legitimate paths in the task metadata.
+    marker = "cliplab-test-cookie-value"
+    cookie_header = f"sample={marker}"
 
     def resolve(url, cookie):
         seen.append(("resolve", cookie))
@@ -37,17 +41,17 @@ def test_login_is_available_for_resolution_and_download_but_not_persisted(tmp_pa
         manager = TaskManager(TaskRepository(database), LogRepository(database), EventBus(), service,
                               StubWatermarkService(), StubModelManager())
         request = CreateDownloadTaskRequest(shareUrl="https://www.douyin.com/video/42",
-                                            outputDirectory=str(tmp_path), douyinCookie="sample=private")
+                                            outputDirectory=str(tmp_path / "private"), douyinCookie=cookie_header)
         await manager.start()
         try:
             task = await manager.create_download_task(request)
             await asyncio.wait_for(manager.queue.join(), timeout=5)
-            assert seen == [("resolve", "sample=private"), ("download", "sample=private")]
+            assert seen == [("resolve", cookie_header), ("download", cookie_header)]
             assert not request.douyinCookie
             saved = manager.repository.get(task.id)
             assert saved.status == "failed" and saved.metadata["hasDouyinCookie"]
-            assert "private" not in saved.model_dump_json()
-            assert all("private" not in log.model_dump_json() for log in manager.log_repository.list())
+            assert marker not in saved.model_dump_json()
+            assert all(marker not in log.model_dump_json() for log in manager.log_repository.list())
         finally:
             await manager.stop()
             service.close()
