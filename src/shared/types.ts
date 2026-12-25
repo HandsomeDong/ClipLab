@@ -10,6 +10,8 @@ export type TaskStatus =
 export interface AppConfig {
   downloadOutputDirectory: string;
   backendUrl: string;
+  lanEnabled?: boolean;
+  lanAddress?: string;
   douyinCookie?: string;
   kuaishouCookie?: string;
 }

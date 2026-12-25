@@ -37,6 +37,7 @@ function run(command, commandArgs) {
     stdio: "inherit"
   });
 
+  if (result.error) console.error(result.error);
   if (result.status !== 0) {
     process.exit(result.status ?? 1);
   }
@@ -63,8 +64,9 @@ const pyInstallerArgs = [
   "run",
   "--project",
   "backend",
+  "--locked",
   "--with",
-  "pyinstaller",
+  "pyinstaller==6.22.3",
   "pyinstaller",
   "--noconfirm",
   "--clean",

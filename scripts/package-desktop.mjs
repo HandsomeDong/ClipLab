@@ -57,13 +57,6 @@ function resolveHostPlatform() {
   return null;
 }
 
-function resolveHostArch() {
-  if (process.arch === "arm64" || process.arch === "x64") {
-    return process.arch;
-  }
-  return process.arch;
-}
-
 function binaryPathForHost() {
   const binaryName = process.platform === "win32" ? "cliplab-backend.exe" : "cliplab-backend";
   return path.join(projectRoot, "backend", "dist", binaryName);
@@ -94,18 +87,22 @@ if (requestedPlatform !== hostPlatform) {
   process.exit(1);
 }
 
-const hostArch = resolveHostArch();
-const targetArgs =
-  requestedPlatform === "mac"
-    ? ["--mac", "dmg", `--${hostArch}`]
-    : ["--win", "nsis", `--${hostArch}`];
+// Keep targets and artifact names in package.json. Only the release job publishes.
+const targetArgs = [`--${requestedPlatform}`, `--${process.arch}`, "--publish", "never"];
+if (requestedPlatform === "win" && process.env.GITHUB_ACTIONS === "true") {
+  // The hosted runner can extract winCodeSign's symlinks and stamp our icon.
+  targetArgs.push("--config.win.signAndEditExecutable=true");
+}
+if (requestedPlatform === "mac" && process.env.CSC_IDENTITY_AUTO_DISCOVERY === "false") {
+  targetArgs.push("--config.afterPack=scripts/sign-mac-adhoc.cjs");
+}
 
-run("node", ["scripts/prepare-app-icons.mjs", `--platform=${requestedPlatform}`, ...(dryRun ? ["--dry-run"] : [])]);
+run(process.execPath, ["scripts/prepare-app-icons.mjs", `--platform=${requestedPlatform}`]);
 
 run(process.execPath, ["node_modules/typescript/bin/tsc", "-b"]);
 run(process.execPath, ["node_modules/vite/bin/vite.js", "build"]);
 run(process.execPath, ["node_modules/typescript/bin/tsc", "-p", "tsconfig.electron.json"]);
-run("node", ["scripts/build-backend-binary.mjs", ...(dryRun ? ["--dry-run"] : [])]);
+run(process.execPath, ["scripts/build-backend-binary.mjs"]);
 
 const backendBinaryPath = binaryPathForHost();
 if (!dryRun && !existsSync(backendBinaryPath)) {

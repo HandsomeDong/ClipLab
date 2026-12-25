@@ -2,25 +2,36 @@
 
 [English README](./README_EN.md)
 
-ClipLab 是一个本地优先的桌面视频工具，当前以 `macOS` 为首发目标，工程结构同时兼顾 `Windows` 打包。项目由 `Electron + React + TypeScript` 桌面端和 `FastAPI` 本地后端组成，适合处理“复制分享文案 -> 提取真实链接 -> 下载原视频”这类桌面工作流。
+ClipLab 是一款适用于 Windows 和 macOS 的本地视频工具。粘贴分享文案即可批量下载原视频，也可以为本地视频框选去水印区域。桌面端使用 Electron、React 和 TypeScript，后端使用 FastAPI。
+
+[下载最新版本](https://github.com/HandsomeDong/ClipLab/releases/latest) · [查看自动构建](https://github.com/HandsomeDong/ClipLab/actions/workflows/desktop-release.yml) · [发布流程](#自动打包与发布)
+
+| 系统 | 文件名后缀 | 使用方法 |
+| --- | --- | --- |
+| Windows x64 | `Windows-x64-Setup.exe` | 双击安装 |
+| Windows x64 便携版 | `Windows-x64.zip` | 完整解压，运行 `ClipLab.exe` |
+| Apple 芯片 Mac | `macOS-arm64.dmg` | 打开磁盘映像，将 ClipLab 拖入“应用程序” |
+| Intel Mac | `macOS-x64.dmg` | 打开磁盘映像，将 ClipLab 拖入“应用程序” |
+
+成品内置 Python 后端和 FFmpeg，无需安装开发环境。Windows 未做代码签名，macOS 为临时签名，未经 Apple 公证，系统可能提示无法验证开发者。请从本项目的 Release 下载，并用随附的 `SHA256SUMS.txt` 核对文件。
 
 ## 界面预览
 
-![ClipLab Preview](./docs/images/app-preview.svg)
+![ClipLab Preview](./docs/images/app-preview.png)
 
 ## 功能概览
 
 - 支持从整段分享文案中提取真实视频链接
 - 当前支持平台：`抖音`、`快手`
 - 桌面端支持批量输入下载
-- 支持“添加”按钮动态增加输入框
+- 点击“添加链接”可增加输入框，支持 Ctrl / ⌘ + Enter 提交
 - 支持“粘贴”按钮直接读取系统剪贴板
 - 下载文件名优先使用作品标题
 - 标题超过 `10` 个汉字时自动截断
 - 同名文件自动避让，避免覆盖
 - 设置页支持可选的 `Douyin Cookie` / `Kuaishou Cookie` 兜底
 - 支持本地视频手动框选区域去水印
-- 支持局域网 `/remote` 页面提交下载任务
+- 支持在可信局域网用手机打开 `/remote` 提交下载任务并查看进度
 - SQLite 持久化任务和日志，SSE 实时推送任务状态
 
 ## 当前实现边界
@@ -28,7 +39,7 @@ ClipLab 是一个本地优先的桌面视频工具，当前以 `macOS` 为首发
 - 下载链路目前只实现了抖音、快手单作品下载
 - 不支持二维码登录
 - 默认优先走免登录下载；只有遇到风控或解析失败时，才建议在设置页填写 Cookie
-- `Windows` 工程结构已预留，但目前主要按 `macOS` 开发和验证
+- 基础版本使用内置时序修复，不包含可选的 PyTorch 环境和模型权重
 
 ## 技术栈
 
@@ -37,7 +48,7 @@ ClipLab 是一个本地优先的桌面视频工具，当前以 `macOS` 为首发
 - 依赖工具：`uv`、`ffmpeg`、`curl`
 - 数据存储：`SQLite`
 
-## 系统依赖
+## 源码开发依赖
 
 建议安装以下依赖：
 
@@ -60,13 +71,13 @@ brew install node@22 python@3.12 uv ffmpeg curl
 ### 1. 安装前端依赖
 
 ```bash
-npm install
+npm ci
 ```
 
 ### 2. 安装后端依赖
 
 ```bash
-uv sync --project backend --extra dev
+uv sync --project backend --locked --python 3.12 --extra dev
 ```
 
 如果你还想启用更完整的 STTN 推理运行时，再额外安装：
@@ -96,7 +107,7 @@ npm run dev
 npm run dev:lan
 ```
 
-这个模式会让后端监听 `0.0.0.0:8765`，桌面端设置页会展示可访问的局域网地址。
+这个模式会让完整的开发后端监听 `0.0.0.0:8765`，仅限可信的开发网络使用。正常使用发行版时，在“设置”中开启手机提交即可。
 
 ### 5. 手动清理开发残留进程
 
@@ -113,7 +124,7 @@ npm run lint
 npm run build
 npm run package
 npm run stop
-uv run --project backend --with pytest pytest -q backend/tests
+uv run --project backend --locked --extra dev python -m pytest -q backend/tests
 ```
 
 ## 使用说明
@@ -123,10 +134,10 @@ uv run --project backend --with pytest pytest -q backend/tests
 1. 打开桌面端的“链接下载”页
 2. 选择输出目录
 3. 将分享文案或真实链接粘贴到输入框
-4. 如需批量下载，点击“添加”继续增加输入框
+4. 如需批量下载，点击“添加链接”继续增加输入框，每框一条
 5. 如需直接读取系统剪贴板，点击“粘贴”
-6. 点击“下载”
-7. 任务会自动出现在“任务列表”页
+6. 点击“开始下载”或按 Ctrl / ⌘ + Enter
+7. 在“任务列表”按状态筛选任务，也可在首页“最近任务”点击已完成的条目，打开文件夹
 
 支持的输入形式包括：
 
@@ -145,7 +156,7 @@ uv run --project backend --with pytest pytest -q backend/tests
 - 平台触发风控
 - 下载地址返回异常
 
-目前只支持手动填写 Cookie，不支持二维码扫码登录。
+Cookie 输入后自动保存到本机配置文件。默认隐藏显示，点眼睛图标可查看。隐藏显示不提供加密，请勿分享配置文件。
 
 ### 去水印
 
@@ -156,12 +167,11 @@ uv run --project backend --with pytest pytest -q backend/tests
 
 ### 手机 / 局域网提交
 
-1. 使用 `npm run dev:lan` 启动
-2. 在桌面端“设置”页查看 `手机提交页` 地址
-3. 在同一局域网设备浏览器中打开 `/remote`
-4. 粘贴分享文案或链接后提交
+1. 打开安装版或便携版，在“设置 → 手机提交”中打开“允许局域网访问”。
+2. 让手机与电脑处于同一可信子网，在手机浏览器输入界面显示的完整 `http://…:8765/remote` 地址。
+3. 粘贴抖音或快手分享文案，点击“提交到电脑”。视频保存到电脑设置的下载目录。
 
-手机端提交的任务会进入同一个本地任务队列，并在桌面端实时同步。
+开关默认关闭，开启状态会保存。同一子网内的设备可提交下载，请在离开可信网络前关闭。Windows 防火墙排查见 [Windows 使用说明](WINDOWS.md)。
 
 ## 文件命名规则
 
@@ -226,7 +236,7 @@ ClipLab/
 - `CLIPLAB_PID_FILE`
   - 指定后端 PID 文件位置
 
-默认情况下，应用数据会写到仓库下的 `app-data/`，其中包括：
+开发环境默认写入仓库下的 `app-data/`，发行版写入 Electron 的用户数据目录。数据包括
 
 - `cliplab.sqlite3`
 - `logs/`
@@ -244,118 +254,55 @@ npm run lint
 ### 后端测试
 
 ```bash
-uv run --project backend --with pytest pytest -q backend/tests
+uv run --project backend --locked --extra dev python -m pytest -q backend/tests
 ```
 
-## 打包
+## 自动打包与发布
+
+工作流位于 [desktop-release.yml](.github/workflows/desktop-release.yml)。
+
+- 推送到 `main` 或从 Actions 手动运行 **Desktop packages** 会生成测试包，保留 7 天。
+- 推送形如 `v0.1.0` 的 Git 标签时，工作流先检查标签是否与 `package.json` 的 `version` 一致。
+- 三台原生运行器分别执行依赖还原、类型检查、后端测试、图标生成、PyInstaller 和 electron-builder 打包。验证脚本检查 ZIP / DMG 内容，用临时数据目录和随机本地端口启动包内后端，检查健康状态与任务接口。
+- 三项全部成功后，独立的发布任务核对标签指向和四个文件，再附加 SHA-256 清单，一次性发布 GitHub Release。构建任务只有仓库读取权限，发布任务使用 GitHub 自动提供的 `GITHUB_TOKEN`，无需个人令牌。
+
+例如，从 `0.1.0` 发布下一个补丁版本时，先更新版本并推送代码。
 
 ```bash
-npm run build
-npm run package
+npm version patch --no-git-tag-version
+git add package.json package-lock.json
+git commit -m "chore: prepare v0.1.1"
+git push origin main
 ```
 
-日常开发不需要每次都打包。
-
-只有在你要验证发布结果或准备分发安装包时，才需要执行打包命令。
-
-### 打包前准备
-
-发布版现在采用“Electron 前端 + 本地 Python 后端二进制”的结构。
-
-也就是说，正式打包前需要先准备好当前平台的后端可执行文件，脚本会自动完成这一步：
-
-- `node scripts/prepare-app-icons.mjs`
-- `node scripts/build-backend-binary.mjs`
-- 或直接执行完整打包命令，由它先构建后端再调用 `electron-builder`
-
-首次执行时会额外下载：
-
-- `electron-builder` 需要的 Electron 运行时
-- `png-to-ico` 依赖的 Node 打包能力（安装依赖时）
-- `uv run --with pyinstaller` 需要的 `PyInstaller`
-- 后端内置使用的 `imageio-ffmpeg`
-
-因此首次打包需要联网。
-
-### macOS 打包
-
-在 macOS 机器上执行：
+确认该提交在 Actions 的三个构建均通过后，在同一提交上执行
 
 ```bash
-npm run package:mac
+git tag v0.1.1
+git push origin v0.1.1
 ```
 
-脚本会依次执行：
+网络等临时故障可在 Actions 重试。若需要改代码，请修复后使用新版本号，保留已发布的版本和标签。
 
-1. `node scripts/prepare-app-icons.mjs --platform=mac`
-2. `npm run build`
-3. `node scripts/build-backend-binary.mjs`
-4. `electron-builder --mac dmg --<当前机器架构>`
+## 本地打包
 
-默认会生成当前机器架构对应的安装包：
+先按快速开始安装依赖，在目标系统和目标 CPU 架构上运行。脚本会自动构建渲染层、Electron 主进程和原生 Python 后端。首次执行需要联网。
 
-- Apple Silicon 机器通常输出 `arm64` 的 `dmg`
-- Intel Mac 通常输出 `x64` 的 `dmg`
+| 命令 | 产物 |
+| --- | --- |
+| `npm run package:win` | `release/` 下的 NSIS 安装程序、便携 ZIP 和 `win-unpacked/` |
+| `npm run package:mac` | `release/` 下对应架构的 DMG |
+| `npm run package` | 自动选择本机平台 |
 
-产物会写到 `dist/` 目录，例如：
-
-- `dist/ClipLab-0.1.0-arm64.dmg`
-
-### Windows 打包
-
-在 Windows 机器上执行：
+打包完成后，在 Windows x64 上可执行下列命令复查便携包。Mac 上验证临时签名包时，根据架构选择 `arm64` 或 `x64`，构建前需在 shell 中设置 `CSC_IDENTITY_AUTO_DISCOVERY=false`。
 
 ```bash
-npm run package:win
+uv run --project backend --locked python scripts/verify-package.py x64
 ```
 
-脚本会依次执行：
-
-1. `node scripts/prepare-app-icons.mjs --platform=win`
-2. `npm run build`
-3. `node scripts/build-backend-binary.mjs`
-4. `electron-builder --win nsis --<当前机器架构>`
-
-产物同样会输出到 `dist/` 目录，通常会得到：
-
-- `nsis` 安装包
-- `win-<arch>-unpacked/` 目录
-
-### 当前打包策略与限制
-
-- 当前脚本只支持“在目标平台的原生机器上打包该平台的包”。
-- 原因是桌面端会随应用一起分发一个本地 Python 后端二进制，不适合在另一种平台或另一种 CPU 架构上盲目交叉构建。
-- 例如：应当在 macOS 机器上打 `macOS` 包，在 Windows 机器上打 `Windows` 包。
-- 如果你后面要额外做 `macOS x64`、`macOS universal`、`Windows arm64` 这类包，建议分别在匹配的平台与架构环境中单独构建并验证。
-
-### 打包注意事项
-
-- 打包图标统一从 `public/assets/icons/app-icon.png` 自动生成；这张图必须是正方形 PNG，尺寸小于 `1024x1024` 时脚本会警告，但仍允许继续打包。
-- 当前正式包会优先使用内置的 `imageio-ffmpeg`，不再默认依赖目标机器是否安装系统 `ffmpeg`。
-- 下载链路当前也直接调用系统 `curl`；在大多数现代 macOS / Windows 环境通常可用，但如果你要做更稳的离线分发，后续最好一起评估是否内置。
-- macOS 正式分发前，建议补上 `Developer ID Application` 签名与 notarization；否则其他机器上可能会遇到 Gatekeeper 提示。
-- 第一次运行打包脚本时耗时会明显更长，因为要下载 Electron 运行时和 PyInstaller 相关依赖。
-- 如果去水印视频处理成功但音轨合并失败，任务会保留静音结果并在任务列表和日志里给出明确 warning，不再静默吞掉问题。
-
-### 手动拆分执行
-
-如果你想单独验证每一步，也可以分开执行：
-
-```bash
-node scripts/prepare-app-icons.mjs --platform=mac
-npm run build
-node scripts/build-backend-binary.mjs
-npx electron-builder --mac dmg --arm64
-```
-
-或在 Windows 上：
-
-```bash
-node scripts/prepare-app-icons.mjs --platform=win
-npm run build
-node scripts/build-backend-binary.mjs
-npx electron-builder --win nsis --x64
-```
+- 应用图标取自 `public/assets/icons/app-icon.png`，建议使用至少 1024 × 1024 的正方形 PNG。
+- 下载链路会调用系统的 `curl`。高级模型另需安装运行环境和权重。
+- 如果去水印时音轨合并失败，任务会保留静音结果，并在任务列表和日志中显示警告。
 
 ## 已验证的下载样例
 
@@ -386,6 +333,6 @@ npm run stop
 
 ### 4. 局域网访问不到 `/remote`
 
-- 确认使用的是 `npm run dev:lan`
+- 发行版确认“允许局域网访问”已开启，开发版确认使用 `npm run dev:lan`
 - 确认设备处于同一局域网
 - 确认本机防火墙没有拦截 `8765`

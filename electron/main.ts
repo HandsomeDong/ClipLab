@@ -1,3 +1,4 @@
+import { lanAddress, setLan } from "./lan.js";
 import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeImage, shell } from "electron";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -219,6 +220,7 @@ function readAppConfig(): AppConfig {
     return {
       downloadOutputDirectory: raw.downloadOutputDirectory || legacyOutputDirectory || defaults.downloadOutputDirectory,
       backendUrl: raw.backendUrl || defaults.backendUrl,
+      lanEnabled: raw.lanEnabled === true,
       douyinCookie: raw.douyinCookie || "",
       kuaishouCookie: raw.kuaishouCookie || ""
     };
@@ -518,13 +520,36 @@ async function createWindow() {
   void initializeBackendService(config);
 }
 
-app.whenReady().then(async () => {
-  ipcMain.handle("config:get", () => readAppConfig());
+// All portable copies share one profile and the same two listening addresses.
+const ownsProfile = !app.isPackaged || app.requestSingleInstanceLock();
+if (!ownsProfile) {
+  app.quit();
+} else {
+  app.on("second-instance", () => {
+    if (mainWindow?.isMinimized()) mainWindow.restore();
+    mainWindow?.show();
+    mainWindow?.focus();
+  });
+  void startDesktop();
+}
+
+async function startDesktop() {
+  await app.whenReady();
+  const currentConfig = () => ({ ...readAppConfig(), lanAddress: lanAddress() });
+  if (isManagedBackendMode() && readAppConfig().lanEnabled) {
+    await setLan(true, readAppConfig).catch(error => console.warn("LAN unavailable", error.message));
+  }
+  ipcMain.handle("config:get", currentConfig);
   ipcMain.handle("backend:start-state:get", () => backendStartupState);
-  ipcMain.handle("config:set", (_event, patch: Partial<AppConfig>) => {
+  ipcMain.handle("config:set", async (_event, patch: Partial<AppConfig>) => {
+
+    if (patch.lanEnabled !== undefined && isManagedBackendMode()) {
+      await setLan(patch.lanEnabled, readAppConfig);
+    }
     const nextConfig = { ...readAppConfig(), ...patch };
+    delete nextConfig.lanAddress;
     writeAppConfig(nextConfig);
-    return nextConfig;
+    return currentConfig();
   });
   ipcMain.handle("clipboard:read-text", () => clipboard.readText());
   ipcMain.handle("shell:open-folder", async (_event, targetPath: string) => {
@@ -573,7 +598,7 @@ app.whenReady().then(async () => {
       void createWindow();
     }
   });
-});
+}
 
 app.on("window-all-closed", () => {
   if (process.platform !== "darwin") {
@@ -583,6 +608,7 @@ app.on("window-all-closed", () => {
 
 app.on("before-quit", () => {
   isQuitting = true;
+  void setLan(false, readAppConfig);
   if (app.isPackaged) {
     stopBackendProcess();
   }

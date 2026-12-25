@@ -1,7 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
+import {
+  CircleAlert, Eraser, FileVideo, Folder, FolderOpen, Info, ListChecks, Pause, Play, Plus, RefreshCw,
+  RotateCcw, RotateCw, ScanLine, ScrollText, Trash2, X
+} from "lucide-react";
+import { DownloadPanel, DownloadTips } from "./components/DownloadPanel";
 import { LogPanel } from "./components/LogPanel";
-import { Sidebar } from "./components/Sidebar";
-import { TaskList } from "./components/TaskList";
+import { SettingsPanel } from "./components/SettingsPanel";
+import { Sidebar, pages, type View } from "./components/Sidebar";
+import { isActive, RecentTasks, TaskList } from "./components/TaskList";
 import { useTaskEvents } from "./hooks/useTaskEvents";
 import type {
   AppConfig,
@@ -14,8 +20,6 @@ import type {
   TaskRecord,
   WatermarkRegion
 } from "../shared/types";
-
-type View = "download" | "watermark" | "tasks" | "settings";
 
 const emptyConfig: AppConfig = {
   downloadOutputDirectory: "",
@@ -103,7 +107,10 @@ export default function App() {
   const [region, setRegion] = useState<WatermarkRegion | null>(null);
   const [dragStart, setDragStart] = useState<{ x: number; y: number } | null>(null);
   const [draftRect, setDraftRect] = useState<WatermarkRegion | null>(null);
-  const [notice, setNotice] = useState("ClipLab 已准备好。");
+  const [notice, showNotice] = useState<{ text: string } | null>(null);
+  const setNotice = useCallback((text: string) => showNotice({ text }), []);
+  const clearDialog = useRef<HTMLDialogElement>(null);
+  const [lanBusy, setLanBusy] = useState(false);
   const [videoDuration, setVideoDuration] = useState(0);
   const [videoCurrentTime, setVideoCurrentTime] = useState(0);
   const [isVideoPlaying, setIsVideoPlaying] = useState(false);
@@ -113,30 +120,11 @@ export default function App() {
 
   const backendUrl = config.backendUrl || emptyConfig.backendUrl;
   const backendOnline = backendReachable || backendStartup.phase === "online";
-  const backendStarting =
-    !backendOnline &&
-    (backendStartup.phase === "checking" ||
-      backendStartup.phase === "cleaning" ||
-      backendStartup.phase === "starting" ||
-      backendStartup.phase === "waiting" ||
-      backendStartup.phase === "waiting_external");
-  const backendStatusClassName = backendOnline
-    ? "pill online"
-    : backendStartup.phase === "error"
-      ? "pill error"
-      : backendStarting
-        ? "pill starting"
-        : "pill offline";
-  const backendStatusText = backendOnline
-    ? "后端在线"
-    : backendStartup.phase === "error"
-      ? "后端异常"
-      : backendStarting
-        ? "后端启动中"
-        : backendStartup.phase === "waiting_external"
-          ? "等待后端"
-          : "后端离线";
-  const showBackendStartupCard = !backendOnline && backendStartup.phase !== "idle";
+  useEffect(() => {
+    if (!notice) return;
+    const timer = window.setTimeout(() => showNotice(null), 6000);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
 
   const refreshTasks = useCallback(async () => {
     if (!backendUrl) {
@@ -161,7 +149,7 @@ export default function App() {
     } catch {
       setNotice("模型状态读取失败，请确认后端已启动。");
     }
-  }, [backendUrl]);
+  }, [backendUrl, setNotice]);
 
   const refreshLogs = useCallback(async () => {
     if (!backendUrl) {
@@ -173,7 +161,7 @@ export default function App() {
     } catch {
       setNotice("日志读取失败，请确认后端已启动。");
     }
-  }, [backendUrl]);
+  }, [backendUrl, setNotice]);
 
   const refreshServerInfo = useCallback(async () => {
     if (!backendUrl) {
@@ -185,7 +173,7 @@ export default function App() {
     } catch {
       setNotice("服务地址读取失败，请确认后端已启动。");
     }
-  }, [backendUrl]);
+  }, [backendUrl, setNotice]);
 
   useTaskEvents(
     backendUrl,
@@ -232,57 +220,31 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    refreshTasks();
-    refreshModels();
-    refreshLogs();
-    refreshServerInfo();
-  }, [refreshLogs, refreshModels, refreshServerInfo, refreshTasks]);
-
-  useEffect(() => {
     if (!backendOnline) {
       return;
     }
 
+    void refreshTasks();
     void refreshModels();
+    void refreshLogs();
     void refreshServerInfo();
-  }, [backendOnline, refreshModels, refreshServerInfo]);
-
-  const updateShareInput = (index: number, value: string) => {
-    setShareInputs((current) => current.map((item, itemIndex) => (itemIndex === index ? value : item)));
-  };
-
-  const addShareInput = () => {
-    setShareInputs((current) => [...current, ""]);
-  };
-
-  const removeShareInput = (index: number) => {
-    setShareInputs((current) => (current.length === 1 ? current : current.filter((_, itemIndex) => itemIndex !== index)));
-  };
-
-  const onPasteInput = async (index: number) => {
-    try {
-      const text = await window.cliplab.readClipboardText();
-      if (!text.trim()) {
-        setNotice("剪贴板里没有可用内容。");
-        return;
-      }
-      updateShareInput(index, text);
-      setNotice("已从剪贴板填入内容。");
-    } catch (error) {
-      setNotice((error as Error).message);
-    }
-  };
+  }, [backendOnline, refreshLogs, refreshModels, refreshServerInfo, refreshTasks]);
 
   const onPickDownloadOutputDir = async () => {
     const picked = await window.cliplab.pickDirectory();
     if (!picked) {
       return "";
     }
-    const nextConfig = { ...config, downloadOutputDirectory: picked };
-    const saved = await window.cliplab.setAppConfig(nextConfig);
-    setConfig(saved);
-    setNotice(`下载输出目录已更新到 ${picked}`);
-    return picked;
+    const nextConfig = { downloadOutputDirectory: picked };
+    try {
+      const saved = await window.cliplab.setAppConfig(nextConfig);
+      setConfig(saved);
+      setNotice(`下载目录已更新为 ${picked}`);
+      return picked;
+    } catch (error) {
+      setNotice((error as Error).message);
+      return "";
+    }
   };
 
   const ensureDownloadOutputDirectory = async () => {
@@ -296,7 +258,8 @@ export default function App() {
   const onDownloadAll = async () => {
     const nonEmptyInputs = shareInputs.map((item) => item.trim()).filter(Boolean);
     if (nonEmptyInputs.length === 0) {
-      setNotice("请先输入至少一个分享文案或链接。");
+      setNotice("请先输入至少一条分享文案或链接。");
+      document.getElementById("link-0")?.focus();
       return;
     }
 
@@ -317,13 +280,18 @@ export default function App() {
         })
       });
       if (response.tasks.length > 0) {
-        setTasks((current) => sortTasks([...current, ...response.tasks]));
+        // The SSE stream can report a task before the HTTP response arrives.
+        setTasks(current => {
+          const received = new Set(current.map(task => task.id));
+          return sortTasks([...current, ...response.tasks.filter(task => !received.has(task.id))]);
+        });
         setView("tasks");
       }
       const skippedCount = shareInputs.length - nonEmptyInputs.length;
-      setNotice(
-        `已创建 ${response.tasks.length} 个下载任务，失败 ${response.failed.length} 个，跳过空输入 ${skippedCount} 个。`
-      );
+      const summary = [`已创建 ${response.tasks.length} 个下载任务`];
+      if (response.failed.length) summary.push(`${response.failed.length} 个失败（${response.failed[0].error}）`);
+      if (skippedCount) summary.push(`已跳过 ${skippedCount} 个空输入`);
+      setNotice(summary.join("，"));
     } catch (error) {
       setNotice((error as Error).message);
     } finally {
@@ -338,10 +306,33 @@ export default function App() {
     });
   };
 
+  const toggleLan = async (enabled: boolean) => {
+    try {
+      setLanBusy(true);
+      const saved = await window.cliplab.setAppConfig({ lanEnabled: enabled });
+      setConfig(saved);
+      setNotice(saved.lanAddress ? "局域网访问已开启。" : enabled ? "局域网未启动，请检查网络连接。" : "局域网访问已关闭。");
+    } catch (error) {
+      const message = (error as Error).message;
+      setNotice(message.includes("EADDRINUSE")
+        ? "局域网端口 8765 已被占用，请退出其他版本的 ClipLab 后重试。"
+        : "局域网设置失败。" + message);
+    } finally {
+      setLanBusy(false);
+    }
+  };
+
   const onSaveConfig = async () => {
-    const saved = await window.cliplab.setAppConfig(config);
-    setConfig(saved);
-    setNotice("下载设置已保存。");
+    try {
+      const saved = await window.cliplab.setAppConfig({
+        douyinCookie: config.douyinCookie,
+        kuaishouCookie: config.kuaishouCookie
+      });
+      setConfig(saved);
+      setNotice("下载设置已保存。");
+    } catch (error) {
+      setNotice((error as Error).message);
+    }
   };
 
   const onPickVideo = async () => {
@@ -423,10 +414,11 @@ export default function App() {
         method: "POST",
         body: JSON.stringify({ modelId })
       });
-      setNotice(`${modelId} 下载任务已开始。`);
-      refreshModels();
+      setNotice(`${modelId} 下载完成。`);
     } catch (error) {
       setNotice((error as Error).message);
+    } finally {
+      await refreshModels();
     }
   };
 
@@ -446,8 +438,8 @@ export default function App() {
       return;
     }
     const rect = event.currentTarget.getBoundingClientRect();
-    const currentX = (event.clientX - rect.left) / rect.width;
-    const currentY = (event.clientY - rect.top) / rect.height;
+    const currentX = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
+    const currentY = Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height));
     setDraftRect({
       x: Math.min(dragStart.x, currentX),
       y: Math.min(dragStart.y, currentY),
@@ -464,6 +456,7 @@ export default function App() {
       setRegion(draftRect);
     }
     setDragStart(null);
+    setDraftRect(null);
   };
 
   const toggleVideoPlayback = async () => {
@@ -471,8 +464,11 @@ export default function App() {
       return;
     }
     if (videoRef.current.paused) {
-      await videoRef.current.play();
-      setIsVideoPlaying(true);
+      try {
+        await videoRef.current.play();
+      } catch {
+        setNotice("无法播放预览，请检查视频格式。");
+      }
     } else {
       videoRef.current.pause();
       setIsVideoPlaying(false);
@@ -551,152 +547,69 @@ export default function App() {
     updateVideoDisplayRect();
   }, [updateVideoDisplayRect, watermarkVideoPath, view]);
 
-  const taskCountLabel = useMemo(() => {
-    const activeCount = tasks.filter((task) => task.status === "running" || task.status === "queued").length;
-    return `${activeCount} 个任务`;
-  }, [tasks]);
-
   const latestWatermarkTask = useMemo(
-    () => tasks.find((task) => task.type === "remove_watermark" && task.status === "succeeded" && !!task.outputPath),
+    () => tasks.find(task => task.type === "remove_watermark" && task.status === "succeeded" && !!task.outputPath),
     [tasks]
   );
   const watermarkVideoUrl = useMemo(() => toSafeFileUrl(watermarkVideoPath), [watermarkVideoPath]);
+  const selection = draftRect ?? region;
+  const activeCount = tasks.filter(isActive).length;
 
   return (
     <div className="app-shell">
-      <Sidebar
-        current={view}
-        onSelect={(next) => setView(next as View)}
-        backendStartup={backendStartup}
-        showBackendStartup={showBackendStartupCard}
-      />
-      <main className="content">
+      <Sidebar current={view} onSelect={setView} activeCount={activeCount}
+        backendStartup={backendStartup} backendOnline={backendOnline} />
+      <main className="content" key={view}>
         <header className="topbar">
           <div>
-            <h2>{view === "download" ? "链接下载" : view === "watermark" ? "去水印" : view === "tasks" ? "任务列表" : "设置"}</h2>
-            <p>{notice}</p>
+            <h2>{pages[view].label}</h2>
+            <p>{pages[view].description}</p>
           </div>
-          <div className="topbar-side">
-            <div className="status-pills">
-              <span className={backendStatusClassName}>{backendStatusText}</span>
-              <span className="pill neutral">{taskCountLabel}</span>
-            </div>
-          </div>
+          {view === "download" && (
+            <button className="secondary-button" disabled={!config.downloadOutputDirectory} type="button"
+              onClick={() => onOpenFolder(config.downloadOutputDirectory)}>
+              <FolderOpen />打开下载目录
+            </button>
+          )}
+          {view === "watermark" && latestWatermarkTask?.outputPath && (
+            <button className="secondary-button" type="button" onClick={() => onOpenFolder(latestWatermarkTask.outputPath!)}>
+              <FolderOpen />打开最近输出
+            </button>
+          )}
+          {view === "tasks" && (
+            <button className="secondary-button danger" type="button"
+              disabled={clearHistoryLoading || (!logs.length && !tasks.some(task => !isActive(task)))}
+              onClick={() => clearDialog.current?.showModal()}>
+              <Trash2 />{clearHistoryLoading ? "清理中…" : "清除记录"}
+            </button>
+          )}
         </header>
 
         {view === "download" && (
-          <section className="panel-grid">
-            <article className="panel">
-              <h3>批量下载</h3>
-              <p>支持整段分享文案里的抖音、快手单视频链接。下载前必须先选择输出目录。</p>
-              <div className="download-input-list">
-                {shareInputs.map((value, index) => (
-                  <div key={`share-input-${index}`} className="download-input-card">
-                    <div className="section-header compact">
-                      <strong>链接 {index + 1}</strong>
-                      <div className="button-row compact">
-                        <button className="secondary-button small-button" onClick={() => onPasteInput(index)} type="button">
-                          粘贴
-                        </button>
-                        <button
-                          className="secondary-button small-button"
-                          disabled={shareInputs.length === 1}
-                          onClick={() => removeShareInput(index)}
-                          type="button"
-                        >
-                          删除
-                        </button>
-                      </div>
-                    </div>
-                    <textarea
-                      className="textarea compact"
-                      value={value}
-                      onChange={(event) => updateShareInput(index, event.target.value)}
-                      placeholder="粘贴分享文案或视频链接"
-                    />
-                  </div>
-                ))}
-              </div>
-              <div className="button-row">
-                <button className="primary-button" disabled={downloadLoading} onClick={onDownloadAll} type="button">
-                  {downloadLoading ? "提交中..." : "下载"}
-                </button>
-                <button className="secondary-button" onClick={addShareInput} type="button">
-                  添加
-                </button>
-                <button className="secondary-button" onClick={onPickDownloadOutputDir} type="button">
-                  选择输出目录
-                </button>
-                <button
-                  className="secondary-button"
-                  disabled={!config.downloadOutputDirectory}
-                  onClick={() => onOpenFolder(config.downloadOutputDirectory)}
-                  type="button"
-                >
-                  打开输出文件夹
-                </button>
-              </div>
-              <small>当前下载目录：{config.downloadOutputDirectory || "未设置，提交前必须选择"}</small>
-            </article>
-
-            <article className="panel">
-              <h3>下载说明</h3>
-              <div className="media-card info-list">
-                <span>输入内容可以是一整段分享文案，程序会自动提取里面的真实链接。</span>
-                <span>文件名会优先使用作品标题；标题超过 10 个汉字时会自动截断。</span>
-                <span>如果某个平台后续触发风控，可在设置页填写对应 Cookie 作为兜底。</span>
-                <span>任务提交后会自动切到任务列表，你可以在那里查看实时进度和失败原因。</span>
-              </div>
-            </article>
-          </section>
+          <div className="download-grid">
+            <DownloadPanel inputs={shareInputs} setInputs={setShareInputs} directory={config.downloadOutputDirectory}
+              busy={downloadLoading} onPickDirectory={onPickDownloadOutputDir} onDownload={onDownloadAll} onNotice={setNotice} />
+            <div className="download-side">
+              <RecentTasks tasks={tasks} onViewAll={() => setView("tasks")} onOpenFolder={onOpenFolder} />
+              <DownloadTips onSettings={() => setView("settings")} />
+            </div>
+          </div>
         )}
 
         {view === "watermark" && (
-          <section className="panel-grid watermark-layout">
-            <article className="panel watermark-sidebar-panel">
-              <h3>选择视频</h3>
-              <p>先选一个本地视频，再在预览区拖出水印框。输出目录可留空，留空时默认输出到原视频目录。</p>
-              <div className="button-row">
-                <button className="primary-button" onClick={onPickVideo} type="button">
-                  选择本地视频
-                </button>
-                <button className="secondary-button" onClick={onPickWatermarkOutputDir} type="button">
-                  选择输出目录
-                </button>
-                <button
-                  className="secondary-button"
-                  disabled={!watermarkOutputDirectory}
-                  onClick={() => setWatermarkOutputDirectory("")}
-                  type="button"
-                >
-                  使用原目录
-                </button>
-              </div>
-              <small>{watermarkVideoPath || "还未选择视频"}</small>
-              <small>当前去水印目录：{watermarkOutputDirectory || "未选择，默认使用原视频目录"}</small>
-              <div className="region-summary">
-                <strong>当前区域</strong>
-                <span className="region-text">{region ? JSON.stringify(region) : "尚未框选"}</span>
-              </div>
-              <small>输出文件会自动追加 `_no_watermark` 后缀。</small>
-              <div className="watermark-actions">
-                <button className="primary-button" disabled={!region || !watermarkVideoPath} onClick={onCreateWatermarkTask} type="button">
-                  创建去水印任务
-                </button>
-                {latestWatermarkTask?.outputPath ? (
-                  <button
-                    className="secondary-button"
-                    onClick={() => onOpenFolder(latestWatermarkTask.outputPath!)}
-                    type="button"
-                  >
-                    打开文件夹
+          <div className="watermark-grid">
+            <section className="panel preview-panel">
+              <div className="section-header">
+                <h3><ScanLine />视频预览</h3>
+                {watermarkVideoPath && (
+                  <button className="text-button" type="button" disabled={!selection} onClick={() => {
+                    setRegion(null);
+                    setDraftRect(null);
+                  }}>
+                    <X size={16} />清除框选
                   </button>
-                ) : null}
+                )}
               </div>
-            </article>
-
-            <article className="panel watermark-preview-panel">
-              <h3>手动框选</h3>
               <div className="video-stage" ref={videoStageRef}>
                 {watermarkVideoPath ? (
                   <div
@@ -737,205 +650,139 @@ export default function App() {
                       onPointerDown={onOverlayPointerDown}
                       onPointerMove={onOverlayPointerMove}
                       onPointerUp={onOverlayPointerUp}
-                      onPointerCancel={onOverlayPointerUp}
+                      onPointerCancel={() => { setDragStart(null); setDraftRect(null); }}
                     >
-                      {(draftRect || region) && (
+                      {selection && (
                         <div
                           className="selection-rect"
                           style={{
-                            left: `${(draftRect || region)!.x * 100}%`,
-                            top: `${(draftRect || region)!.y * 100}%`,
-                            width: `${(draftRect || region)!.width * 100}%`,
-                            height: `${(draftRect || region)!.height * 100}%`
+                            left: `${selection.x * 100}%`,
+                            top: `${selection.y * 100}%`,
+                            width: `${selection.width * 100}%`,
+                            height: `${selection.height * 100}%`
                           }}
                         />
                       )}
                     </div>
                   </div>
                 ) : (
-                  <div className="empty-stage">选择视频后，在这里直接框选去水印区域。</div>
+                  <button type="button" className="empty-stage" onClick={onPickVideo}>
+                    <span><Plus size={26} /></span>
+                    <strong>选择本地视频</strong>
+                    <small>MP4 · MOV · MKV · AVI · WebM</small>
+                  </button>
                 )}
               </div>
               {watermarkVideoPath && (
                 <div className="video-controls">
-                  <div className="button-row">
-                    <button className="secondary-button" onClick={() => seekVideo(-2)} type="button">
-                      后退 2 秒
-                    </button>
-                    <button className="primary-button" onClick={toggleVideoPlayback} type="button">
-                      {isVideoPlaying ? "暂停预览" : "播放预览"}
-                    </button>
-                    <button className="secondary-button" onClick={() => seekVideo(2)} type="button">
-                      前进 2 秒
-                    </button>
-                    <button
-                      className="secondary-button"
-                      onClick={() => {
-                        setRegion(null);
-                        setDraftRect(null);
-                      }}
-                      type="button"
-                    >
-                      清除框选
-                    </button>
-                  </div>
-                  <div className="timeline-row">
+                  <div className="timeline">
                     <span>{videoCurrentTime.toFixed(1)}s</span>
-                    <input
-                      type="range"
-                      min={0}
-                      max={videoDuration || 0}
-                      step={0.1}
+                    <input type="range" min={0} max={videoDuration || 0} step={0.1} aria-label="预览进度"
                       value={Math.min(videoCurrentTime, videoDuration || 0)}
-                      onChange={(event) => onTimelineChange(Number(event.target.value))}
-                    />
+                      onChange={event => onTimelineChange(Number(event.target.value))} />
                     <span>{videoDuration.toFixed(1)}s</span>
+                  </div>
+                  <div className="actions">
+                    <button type="button" className="text-button" onClick={() => seekVideo(-2)}>
+                      <RotateCcw size={16} />后退 2 秒
+                    </button>
+                    <button className="primary-button" type="button" onClick={toggleVideoPlayback}>
+                      {isVideoPlaying ? <Pause /> : <Play />}{isVideoPlaying ? "暂停预览" : "播放预览"}
+                    </button>
+                    <button type="button" className="text-button" onClick={() => seekVideo(2)}>
+                      前进 2 秒<RotateCw size={16} />
+                    </button>
                   </div>
                 </div>
               )}
-            </article>
-          </section>
+            </section>
+            <section className="panel watermark-options">
+              <h3><Eraser />处理设置</h3>
+              <div className="option-block">
+                <div className="section-header">
+                  <h4><FileVideo />源视频</h4>
+                  <button className="text-button" onClick={onPickVideo} type="button">{watermarkVideoPath ? "重新选择" : "选择视频"}</button>
+                </div>
+                <p>{watermarkVideoPath || "尚未选择视频"}</p>
+              </div>
+              <div className="option-block">
+                <div className="section-header">
+                  <h4><ScanLine />水印区域</h4>
+                  <small>{selection ? "已框选" : "未框选"}</small>
+                </div>
+                {selection ? (
+                  <dl className="region">
+                    {([["左侧", selection.x], ["顶部", selection.y], ["宽度", selection.width], ["高度", selection.height]] as const)
+                      .map(([label, value]) => (
+                        <div key={label}><dt>{label}</dt><dd>{(value * 100).toFixed(1)}%</dd></div>
+                      ))}
+                  </dl>
+                ) : <p>在视频画面上按住鼠标拖动，覆盖完整水印。</p>}
+              </div>
+              <div className="option-block">
+                <div className="section-header">
+                  <h4><Folder />输出目录</h4>
+                  <button className="text-button" onClick={onPickWatermarkOutputDir} type="button">更改目录</button>
+                </div>
+                <p>{watermarkOutputDirectory || "与原视频保存在同一目录"}</p>
+                {watermarkOutputDirectory && (
+                  <button className="text-button" type="button" onClick={() => setWatermarkOutputDirectory("")}>使用原目录</button>
+                )}
+              </div>
+              <footer>
+                <p>新文件名会添加 <code>_no_watermark</code> 后缀，原视频会保留。</p>
+                <button className="primary-button" disabled={!region || !watermarkVideoPath} onClick={onCreateWatermarkTask} type="button">
+                  <Eraser />创建去水印任务
+                </button>
+              </footer>
+            </section>
+          </div>
         )}
 
         {view === "tasks" && (
-          <section className="panel-grid task-page-grid">
-            <article className="panel panel-scroll">
+          <div className="tasks-grid">
+            <section className="panel tasks-panel">
               <div className="section-header">
-                <div>
-                  <h3>任务中心</h3>
-                  <p>下载和去水印任务统一在这里追踪。</p>
-                </div>
-                <div className="button-row compact">
-                  <button className="secondary-button small-button" onClick={refreshTasks} type="button">
-                    刷新
-                  </button>
-                  <button className="secondary-button small-button" disabled={clearHistoryLoading} onClick={onClearHistory} type="button">
-                    {clearHistoryLoading ? "清理中..." : "清除记录"}
-                  </button>
-                </div>
+                <h3><ListChecks />任务队列</h3>
+                <button className="icon-button" onClick={refreshTasks} type="button" aria-label="刷新任务" title="刷新任务">
+                  <RefreshCw size={16} />
+                </button>
               </div>
               <TaskList tasks={tasks} onOpenFolder={onOpenFolder} />
-            </article>
-            <article className="panel panel-scroll">
+            </section>
+            <section className="panel logs-panel">
               <div className="section-header">
-                <div>
-                  <h3>运行日志</h3>
-                  <p>手机端和桌面端提交的任务都会记录在这里。</p>
-                </div>
-                <button className="secondary-button small-button" onClick={refreshLogs} type="button">
-                  刷新
+                <h3><ScrollText />运行日志</h3>
+                <button className="icon-button" onClick={refreshLogs} type="button" aria-label="刷新日志" title="刷新日志">
+                  <RefreshCw size={16} />
                 </button>
               </div>
               <LogPanel logs={logs} />
-            </article>
-          </section>
+            </section>
+            <dialog ref={clearDialog} aria-labelledby="clear-title">
+              <h3 id="clear-title"><CircleAlert />清除历史记录？</h3>
+              <p>将删除已结束的任务和全部日志。正在进行的任务与本地文件会保留。</p>
+              <form method="dialog" className="actions">
+                <button className="secondary-button" type="submit" autoFocus>取消</button>
+                <button className="primary-button destructive" type="submit" onClick={onClearHistory}>确认清除</button>
+              </form>
+            </dialog>
+          </div>
         )}
 
         {view === "settings" && (
-          <section className="panel-grid settings-page-grid">
-            <article className="panel">
-              <h3>应用设置</h3>
-              <div className="setting-row">
-                <span>后端地址</span>
-                <code>{config.backendUrl}</code>
-              </div>
-              <div className="setting-row">
-                <span>下载输出目录</span>
-                <code>{config.downloadOutputDirectory || "未设置"}</code>
-              </div>
-              <button className="secondary-button" onClick={onPickDownloadOutputDir} type="button">
-                修改下载目录
-              </button>
-              <div className="setting-form">
-                <label className="field-label" htmlFor="douyin-cookie">
-                  抖音 Cookie（可选，自动保存）
-                </label>
-                <textarea
-                  id="douyin-cookie"
-                  className="textarea compact"
-                  value={config.douyinCookie || ""}
-                  onChange={(event) => onCookieChange("douyinCookie", event.target.value)}
-                  placeholder="仅在抖音解析失败或风控时再填写"
-                />
-                <label className="field-label" htmlFor="kuaishou-cookie">
-                  快手 Cookie（可选，自动保存）
-                </label>
-                <textarea
-                  id="kuaishou-cookie"
-                  className="textarea compact"
-                  value={config.kuaishouCookie || ""}
-                  onChange={(event) => onCookieChange("kuaishouCookie", event.target.value)}
-                  placeholder="快手默认无需登录，只有异常时再填写"
-                />
-                <div className="button-row">
-                  <button className="primary-button" onClick={onSaveConfig} type="button">
-                    保存下载设置
-                  </button>
-                </div>
-              </div>
-            </article>
-
-            <article className="panel panel-scroll settings-model-panel">
-              <h3>模型管理</h3>
-              <div className="model-list settings-model-list">
-                {models.length > 0 ? (
-                  models.map((model) => (
-                    <div key={model.id} className="model-card">
-                      <div>
-                        <strong>{model.id}</strong>
-                        <p>{model.description}</p>
-                      </div>
-                      <div className="model-meta">
-                        <span>{(model.size / 1024 / 1024).toFixed(1)} MB</span>
-                        <span>{model.installed ? "已安装" : model.downloadStatus}</span>
-                      </div>
-                      <button
-                        className="primary-button"
-                        disabled={model.installed}
-                        onClick={() => onDownloadModel(model.id)}
-                        type="button"
-                      >
-                        {model.installed ? "已就绪" : "下载模型"}
-                      </button>
-                    </div>
-                  ))
-                ) : (
-                  <div className="empty-state">
-                    {backendOnline ? "模型列表暂时还没加载出来，可以点上方刷新或稍等片刻。" : "后端就绪后，这里会自动显示可用模型。"}
-                  </div>
-                )}
-              </div>
-            </article>
-            <article className="panel">
-              <h3>内网提交</h3>
-              <div className="model-list">
-                <div className="model-card">
-                  <div>
-                    <strong>手机提交页</strong>
-                    <p>确保手机和桌面端在同一内网，打开任一链接即可提交下载任务。</p>
-                  </div>
-                  <div className="link-list">
-                    {(serverInfo?.remoteWebUrls || []).map((url) => (
-                      <code key={url}>{url}</code>
-                    ))}
-                  </div>
-                </div>
-                <div className="model-card">
-                  <div>
-                    <strong>HTTP API</strong>
-                    <p>你也可以直接在其他设备调用下载接口。</p>
-                  </div>
-                  <div className="link-list">
-                    {(serverInfo?.remoteSubmitUrls || []).map((url) => (
-                      <code key={url}>{url}</code>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            </article>
-          </section>
+          <SettingsPanel config={config} models={models} online={backendOnline} managed={backendStartup.managed}
+            serverInfo={serverInfo} lanBusy={lanBusy} onToggleLan={toggleLan} onPickDirectory={onPickDownloadOutputDir}
+            onCookieChange={onCookieChange} onSave={onSaveConfig} onRefreshModels={refreshModels} onDownloadModel={onDownloadModel} />
         )}
       </main>
+      {notice && (
+        <div className="notice" role="status">
+          <Info size={17} />
+          <span>{notice.text}</span>
+          <button className="icon-button" type="button" aria-label="关闭提示" onClick={() => showNotice(null)}><X size={16} /></button>
+        </div>
+      )}
     </div>
   );
 }

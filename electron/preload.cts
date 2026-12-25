@@ -3,6 +3,8 @@ import { contextBridge, ipcRenderer } from "electron";
 type AppConfig = {
   downloadOutputDirectory: string;
   backendUrl: string;
+  lanEnabled?: boolean;
+  lanAddress?: string;
   douyinCookie?: string;
   kuaishouCookie?: string;
 };

@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#191d33">
+  <title>ClipLab · 手机提交</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font: 16px/1.65 system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: #f5f6fb;
+      color: #1c2237;
+    }
+    header { background: #191d33; color: white; padding: max(20px, env(safe-area-inset-top)) 20px 52px; }
+    header div, main { max-width: 520px; margin: auto; }
+    header div, button { display: flex; align-items: center; gap: 9px; }
+    header strong { font-size: 21px; letter-spacing: -.5px; }
+    header span { margin-left: auto; font-size: 13px; color: #c9cfe7; }
+    main { margin-top: -30px; width: calc(100% - 32px); padding: 24px 20px; border-radius: 20px; background: white; box-shadow: 0 5px 20px #252b5009; }
+    h1 { margin: 0; font-size: 23px; }
+    p { color: #616c84; font-size: 14px; margin: 6px 0 20px; }
+    label { font-size: 14px; font-weight: 600; }
+    textarea, button { display: flex; width: 100%; font: inherit; border-radius: 12px; padding: 12px 14px; }
+    textarea { margin: 7px 0 20px; border: 1px solid #d9deea; color: inherit; background: #fbfcff; resize: vertical; }
+    textarea:focus { outline: 3px solid #6561e81a; border-color: #8a86f1; }
+    button { border: 0; background: #5955df; color: white; justify-content: center; font-weight: 600; cursor: pointer; }
+    button:disabled { opacity: .6; }
+    [role="status"] { text-align: center; color: #504acc; margin: 16px 0 0; overflow-wrap: anywhere; }
+    [role="status"]:empty { margin: 0; }
+    progress { display: block; width: 100%; height: 7px; margin-top: 16px; accent-color: #5955df; }
+    progress[hidden] { display: none; }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true">
+        <rect width="32" height="32" rx="9" fill="#6966ef"/>
+        <path d="M13 9 24 16 13 23Z" fill="#fff"/>
+      </svg>
+      <strong>ClipLab</strong><span>局域网提交</span>
+    </div>
+  </header>
+  <main>
+    <h1>提交下载任务</h1>
+    <p>粘贴抖音或快手分享文案，视频将保存到电脑上设置的下载目录。</p>
+    <form>
+      <label for="share">视频链接</label>
+      <textarea id="share" required maxlength="4096" rows="6" placeholder="粘贴分享文案或链接" spellcheck="false"></textarea>
+      <button type="submit">
+        <svg width="20" height="20" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" fill="none" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M10 3H4Q2 3 2 5V15Q2 17 4 17H20Q22 17 22 15V12M12 17V21M7 21H17M12 8H22M18 4L22 8 18 12"/>
+        </svg>
+        提交到电脑
+      </button>
+    </form>
+    <progress max="100" value="0" hidden aria-label="下载进度"></progress>
+    <p role="status"></p>
+  </main>
+  <script>
+    const box = document.querySelector("textarea");
+    const button = document.querySelector("button");
+    const notice = document.querySelector("[role=status]");
+    const progress = document.querySelector("progress");
+    const labels = { queued: "排队中", running: "下载中", succeeded: "已完成", failed: "下载失败，请查看电脑端", interrupted: "已中断", canceled: "已取消" };
+    let timer;
+    let submission = 0;
+
+    async function request(path, init) {
+      const response = await fetch(path, init);
+      const data = await response.json();
+      if (!response.ok) throw Error(data.detail || "任务暂时不可用");
+      return data;
+    }
+
+    function show(task, current) {
+      if (submission !== current) return;
+      notice.textContent = labels[task.status] + " · " + task.progress + "%";
+      progress.value = task.progress;
+      progress.hidden = !["queued", "running"].includes(task.status);
+      if (!progress.hidden) {
+        timer = setTimeout(async () => {
+          try {
+            show(await request("/api/tasks/" + task.id), current);
+          } catch {
+            if (submission === current) {
+              progress.hidden = true;
+              notice.textContent = "请在电脑上查看任务进度";
+            }
+          }
+        }, 2000);
+      }
+    }
+
+    document.querySelector("form").onsubmit = async event => {
+      event.preventDefault();
+      clearTimeout(timer);
+      const current = ++submission;
+      button.disabled = true;
+      progress.hidden = true;
+      notice.textContent = "正在提交…";
+      try {
+        const task = await request("/api/tasks/download", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ shareUrl: box.value })
+        });
+        box.value = "";
+        show(task, current);
+      } catch (error) {
+        notice.textContent = error.message;
+      } finally {
+        button.disabled = false;
+      }
+    };
+  </script>
+</body>
+</html>

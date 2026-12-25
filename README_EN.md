@@ -2,18 +2,29 @@
 
 [中文说明](./README.md)
 
-ClipLab is a local-first desktop video utility focused on the workflow of “paste a share text -> extract the real video URL -> download the original video”. The current project targets `macOS` first, while keeping the project structure ready for future `Windows` packaging.
+ClipLab is a local-first video utility for Windows and macOS. Paste share text to download videos in batches or select a region on a local video for watermark removal.
+
+[Download the latest release](https://github.com/HandsomeDong/ClipLab/releases/latest) · [Builds](https://github.com/HandsomeDong/ClipLab/actions/workflows/desktop-release.yml) · [Release guide](#automated-builds-and-releases)
+
+| System | Filename suffix | Installation |
+| --- | --- | --- |
+| Windows x64 | `Windows-x64-Setup.exe` | Run the installer |
+| Windows x64 portable | `Windows-x64.zip` | Extract the entire folder and launch `ClipLab.exe` |
+| Mac with Apple silicon | `macOS-arm64.dmg` | Drag ClipLab to Applications |
+| Intel Mac | `macOS-x64.dmg` | Drag ClipLab to Applications |
+
+The downloads bundle Python and FFmpeg. Windows builds are unsigned. Mac builds have an ad hoc signature without Apple notarization. The OS may display a warning about the developer. Download from the project release page and check the file against the accompanying `SHA256SUMS.txt`.
 
 ## Preview
 
-![ClipLab Preview](./docs/images/app-preview.svg)
+![ClipLab Preview](./docs/images/app-preview.png)
 
 ## Features
 
 - Extracts the real video URL from full share text
 - Currently supported platforms: `Douyin`, `Kuaishou`
 - Batch download inputs in the desktop app
-- Dynamic “Add” button to append more input fields
+- Add links individually and use Ctrl / ⌘ + Enter to submit
 - “Paste” button to read text directly from the system clipboard
 - Uses the post title as the output filename
 - Truncates titles after `10` Chinese characters
@@ -28,7 +39,7 @@ ClipLab is a local-first desktop video utility focused on the workflow of “pas
 - Only single-post downloads for Douyin and Kuaishou are implemented
 - QR-code login is not implemented
 - Download tries the no-login path first; cookies are only a fallback
-- `Windows` packaging is prepared structurally, but the project is mainly developed and validated on `macOS`
+- The base build uses the built-in temporal repair algorithm. Optional PyTorch runtimes and model weights are separate.
 
 ## Tech Stack
 
@@ -37,7 +48,7 @@ ClipLab is a local-first desktop video utility focused on the workflow of “pas
 - Tooling: `uv`, `ffmpeg`, `curl`
 - Storage: `SQLite`
 
-## Requirements
+## Development Requirements
 
 - `Node.js 22+`
 - `Python 3.12+`
@@ -58,13 +69,13 @@ If you want `npm run dev:clean` to automatically reclaim old listeners, make sur
 ### 1. Install frontend dependencies
 
 ```bash
-npm install
+npm ci
 ```
 
 ### 2. Install backend dependencies
 
 ```bash
-uv sync --project backend --extra dev
+uv sync --project backend --locked --python 3.12 --extra dev
 ```
 
 If you also want the fuller STTN runtime:
@@ -88,7 +99,7 @@ This starts:
 
 ### 4. Start in LAN mode
 
-If you want mobile devices on the same network to access the submit page:
+Development LAN mode exposes the full backend on all interfaces. Use it only on a trusted development network. For normal use, enable mobile submission in the packaged app instead.
 
 ```bash
 npm run dev:lan
@@ -109,7 +120,7 @@ npm run lint
 npm run build
 npm run package
 npm run stop
-uv run --project backend --with pytest pytest -q backend/tests
+uv run --project backend --locked --extra dev python -m pytest -q backend/tests
 ```
 
 ## Usage
@@ -121,8 +132,8 @@ uv run --project backend --with pytest pytest -q backend/tests
 3. Paste a share text or a direct URL
 4. Click `Add` if you want more inputs
 5. Click `Paste` if you want to read from the system clipboard
-6. Click `Download`
-7. Track progress in the `Tasks` page
+6. Click `Start download` or press Ctrl / ⌘ + Enter
+7. Filter tasks by status in the task list. Click a completed task on the home page to open its folder.
 
 Supported input forms include:
 
@@ -140,7 +151,7 @@ If you hit platform restrictions, you can manually fill cookies in `Settings`:
 - `Douyin Cookie`
 - `Kuaishou Cookie`
 
-QR login is intentionally not implemented.
+Cookies are automatically saved to the local configuration file. Hiding them on screen does not encrypt them. Keep this file private.
 
 ### Watermark removal
 
@@ -151,12 +162,11 @@ QR login is intentionally not implemented.
 
 ### Mobile / LAN submission
 
-1. Start the app with `npm run dev:lan`
-2. Open the `Settings` page in the desktop app
-3. Use one of the displayed `remote` URLs
-4. Submit a share text or URL from your phone browser
+1. In a packaged build, go to Settings and enable LAN access under Mobile submission.
+2. Connect your phone to the same trusted subnet. Open the displayed `http://…:8765/remote` address in the phone browser.
+3. Paste the Douyin or Kuaishou share text and submit. The phone shows progress and the file goes to the computer’s download directory.
 
-All mobile-submitted tasks go into the same local queue and show up in the desktop UI in real time.
+LAN access is off by default. The app remembers the setting, so switch it off before leaving a trusted network. Other devices on the same subnet can submit downloads while it is on.
 
 ## Filename Rules
 
@@ -215,7 +225,7 @@ Supported backend environment variables:
 - `CLIPLAB_LAMA_MODEL_URL`
 - `CLIPLAB_PID_FILE`
 
-By default, runtime data is stored under `app-data/`, including:
+Development uses the project’s `app-data/` directory by default. Packaged builds use Electron’s user data directory. Runtime data includes
 
 - `cliplab.sqlite3`
 - `logs/`
@@ -233,118 +243,54 @@ npm run lint
 ### Backend tests
 
 ```bash
-uv run --project backend --with pytest pytest -q backend/tests
+uv run --project backend --locked --extra dev python -m pytest -q backend/tests
 ```
 
-## Packaging
+## Automated builds and releases
+
+The [Desktop packages workflow](.github/workflows/desktop-release.yml) runs on pushes to `main`, manual dispatches, and pushes of `v*` tags. Branch and manual runs only produce test artifacts, retained for seven days. Release tags must match the version in `package.json`, for example `v0.1.0`.
+
+Native Windows x64, macOS arm64, and macOS x64 runners install locked dependencies, run TypeScript checks and Python tests, then build the icons, embedded backend, and desktop packages. Verification inspects the ZIP or DMG, starts its embedded backend with a temporary profile and local port, and queries health and task endpoints.
+
+Only after all three builds pass does the release job use the built-in `GITHUB_TOKEN` with repository write access. It checks the tag and all four files and publishes them with a SHA-256 manifest. Build jobs have read-only repository access.
+
+For example, to prepare the next patch release from `0.1.0`, update the version and push the commit first.
 
 ```bash
-npm run build
-npm run package
+npm version patch --no-git-tag-version
+git add package.json package-lock.json
+git commit -m "chore: prepare v0.1.1"
+git push origin main
 ```
 
-You do not need to package the app after every code change.
-
-Packaging is only needed when you want to verify a release build or produce installable artifacts for distribution.
-
-### Pre-package checklist
-
-Release builds use an Electron frontend plus a bundled native Python backend binary.
-
-That means a package build must first produce the backend executable for the current target platform. The new packaging scripts handle this automatically:
-
-- `node scripts/prepare-app-icons.mjs`
-- `node scripts/build-backend-binary.mjs`
-- or the higher-level package commands, which build the backend first and then run `electron-builder`
-
-The first packaging run also downloads:
-
-- the Electron runtime required by `electron-builder`
-- the Node-side icon generation tooling installed with project dependencies
-- `PyInstaller`, fetched through `uv run --with pyinstaller`
-- the bundled `imageio-ffmpeg` runtime used by the backend
-
-So the first run requires network access.
-
-### Package for macOS
-
-Run this on a macOS machine:
+When the three builds pass, tag that same commit and push the tag.
 
 ```bash
-npm run package:mac
+git tag v0.1.1
+git push origin v0.1.1
 ```
 
-The script runs:
+Retry transient failures in Actions. If changes are needed after publication, use a new version and keep existing tags and releases intact.
 
-1. `node scripts/prepare-app-icons.mjs --platform=mac`
-2. `npm run build`
-3. `node scripts/build-backend-binary.mjs`
-4. `electron-builder --mac dmg --<current host arch>`
+## Local packaging
 
-By default, it packages for the current host architecture:
+After setting up the development dependencies, build on the target OS and CPU architecture. The scripts prepare icons, compile the renderer and Electron code, freeze the backend with PyInstaller and run electron-builder. A first build requires internet access.
 
-- Apple Silicon Macs usually produce an `arm64` `dmg`
-- Intel Macs usually produce an `x64` `dmg`
+| Command | Outputs in `release/` |
+| --- | --- |
+| `npm run package:win` | NSIS installer, portable ZIP, and `win-unpacked/` |
+| `npm run package:mac` | DMG for the host architecture |
+| `npm run package` | Selects the host platform |
 
-Artifacts are written to `dist/`, for example:
-
-- `dist/ClipLab-0.1.0-arm64.dmg`
-
-### Package for Windows
-
-Run this on a Windows machine:
+Verify a Windows x64 portable package with the following command. For ad hoc Mac builds, set `CSC_IDENTITY_AUTO_DISCOVERY=false` before packaging and use `arm64` or `x64` as appropriate for verification.
 
 ```bash
-npm run package:win
+uv run --project backend --locked python scripts/verify-package.py x64
 ```
 
-The script runs:
-
-1. `node scripts/prepare-app-icons.mjs --platform=win`
-2. `npm run build`
-3. `node scripts/build-backend-binary.mjs`
-4. `electron-builder --win nsis --<current host arch>`
-
-Artifacts are also written to `dist/`, typically including:
-
-- an `nsis` installer
-- a `win-<arch>-unpacked/` folder
-
-### Current packaging policy and limits
-
-- The current scripts only support packaging on a native host for that same target platform.
-- The reason is that ClipLab ships a native Python backend binary together with the Electron app, so blind cross-platform or cross-arch packaging is unsafe.
-- In practice: package `macOS` on macOS, and package `Windows` on Windows.
-- If you later need extra variants such as `macOS x64`, `macOS universal`, or `Windows arm64`, build and verify them separately in matching platform/architecture environments.
-
-### Packaging notes
-
-- Packaging icons are generated from `public/assets/icons/app-icon.png`; the file must be a square PNG, and the script warns if it is smaller than `1024x1024`.
-- The packaged app now prefers bundled `imageio-ffmpeg` instead of assuming a system-level `ffmpeg` is installed on the target machine.
-- The download path currently also invokes the system `curl`. This is usually fine on modern macOS and Windows systems, but for more robust offline distribution you may want to revisit whether it should be bundled.
-- Before distributing macOS builds broadly, add `Developer ID Application` signing and notarization; otherwise Gatekeeper warnings are expected on other machines.
-- The first packaging run is noticeably slower because it downloads Electron runtime assets and PyInstaller-related dependencies.
-- If watermark processing succeeds but audio merge fails, the app now keeps the silent result and surfaces a clear warning in the task list and logs instead of failing silently.
-
-### Run the steps manually
-
-If you want to validate each step individually, you can split them manually:
-
-```bash
-node scripts/prepare-app-icons.mjs --platform=mac
-npm run build
-node scripts/build-backend-binary.mjs
-npx electron-builder --mac dmg --arm64
-```
-
-Or on Windows:
-
-```bash
-node scripts/prepare-app-icons.mjs --platform=win
-npm run build
-node scripts/build-backend-binary.mjs
-npx electron-builder --win nsis --x64
-```
+- Use a square PNG at `public/assets/icons/app-icon.png`. A size of at least 1024 × 1024 is recommended.
+- Downloads use system `curl`. Optional models require additional runtime dependencies and weights.
+- If audio merging fails after watermark removal, ClipLab keeps the silent video and shows a warning in the task list and logs.
 
 ## Verified Download Samples
 
@@ -377,6 +323,6 @@ If needed, check whether another non-ClipLab service is using the port.
 
 ### `/remote` is not reachable on another device
 
-- make sure you started with `npm run dev:lan`
+- enable LAN access in Settings in packaged builds or use `npm run dev:lan` during development
 - make sure both devices are on the same network
 - make sure your firewall is not blocking port `8765`

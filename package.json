@@ -2,7 +2,8 @@
   "name": "cliplab",
   "version": "0.1.0",
   "private": true,
-  "description": "ClipLab desktop MVP for cross-platform video download and watermark removal.",
+  "description": "ClipLab desktop tools for video downloads and watermark removal.",
+  "author": "HandsomeDong",
   "main": "dist-electron/electron/main.js",
   "type": "module",
   "scripts": {
@@ -40,6 +41,7 @@
     "cross-env": "^7.0.3",
     "electron": "^35.2.2",
     "electron-builder": "^25.1.8",
+    "lucide-react": "1.96.0",
     "png-to-ico": "^3.0.1",
     "typescript": "^5.8.3",
     "vite": "^6.3.5",
@@ -62,11 +64,13 @@
         "from": "backend/dist",
         "to": "backend/dist",
         "filter": [
-          "**/*"
+          "cliplab-backend",
+          "cliplab-backend.exe"
         ]
       }
     ],
     "mac": {
+      "artifactName": "${productName}-${version}-macOS-${arch}.${ext}",
       "icon": ".build-resources/icons/icon.icns",
       "target": [
         "dmg"
@@ -74,11 +78,22 @@
       "category": "public.app-category.video"
     },
     "win": {
+      "artifactName": "${productName}-${version}-Windows-${arch}.${ext}",
       "icon": ".build-resources/icons/icon.ico",
       "target": [
-        "nsis"
+        "nsis",
+        "zip"
       ],
-      "signAndEditExecutable": false
+      "signAndEditExecutable": false,
+      "extraFiles": [
+        {
+          "from": "scripts/Allow-ClipLab-LAN.cmd",
+          "to": "Allow-ClipLab-LAN.cmd"
+        }
+      ]
+    },
+    "nsis": {
+      "artifactName": "${productName}-${version}-Windows-${arch}-Setup.${ext}"
     }
   }
 }
