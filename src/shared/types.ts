@@ -1,3 +1,6 @@
+import type { LoginPlatform, CookieKey } from "./platforms.js";
+export type { LoginPlatform, CookieKey } from "./platforms.js";
+
 export type TaskType = "download" | "remove_watermark";
 export type TaskStatus =
   | "queued"
@@ -7,16 +10,13 @@ export type TaskStatus =
   | "canceled"
   | "interrupted";
 
-export interface AppConfig {
+export interface AppConfig extends Partial<Record<CookieKey, string>> {
   downloadOutputDirectory: string;
   backendUrl: string;
   lanEnabled?: boolean;
   lanAddress?: string;
-  douyinCookie?: string;
-  kuaishouCookie?: string;
 }
 
-export type LoginPlatform = "douyin" | "kuaishou";
 export type LoginState = "manual" | "saved" | "expired" | "unavailable";
 export type LoginStates = Record<LoginPlatform, LoginState>;
 export type LoginResult = "saved" | "cancelled" | "timeout" | "unavailable" | "failed";
@@ -55,6 +55,10 @@ export interface MediaSource {
   duration: number;
   coverUrl?: string | null;
   downloadUrl?: string | null;
+  mediaType?: "video" | "gallery";
+  imageUrls?: string[];
+  audioUrl?: string | null;
+  videoSegments?: string[];
 }
 
 export interface ResolveLinkResponse {
@@ -82,6 +86,8 @@ export interface ClearHistoryResponse {
   clearedLogs: number;
 }
 
+export type WatermarkMode = "subtitle" | "smart" | "box";
+
 export interface WatermarkRegion {
   x: number;
   y: number;
@@ -96,11 +102,23 @@ export interface ModelPackage {
   installed: boolean;
   downloadStatus: "idle" | "downloading" | "failed" | "ready";
   checksum?: string | null;
+  canDownload?: boolean;
   description: string;
 }
 
 export interface TaskMetadata {
+  platform?: LoginPlatform;
+  mediaType?: "video" | "gallery";
+  mediaTitle?: string;
+  imageCount?: number;
+  audioSaved?: boolean;
   audioMerged?: boolean;
+  maskMode?: WatermarkMode | "auto" | "subtitle_all";
+  engine?: string;
+  encoder?: string;
+  totalFrames?: number;
+  repairedFrames?: number;
+  elapsedSeconds?: number;
   warnings?: string[];
   [key: string]: unknown;
 }

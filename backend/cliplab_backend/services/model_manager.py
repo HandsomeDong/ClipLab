@@ -1,110 +1,103 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import importlib.util
 from pathlib import Path
+import tempfile
 
 import httpx
 
 from cliplab_backend.config import settings
+from cliplab_backend.inpaint.subtitle import GRAPH_SHA256, torch_weights, verified_graph
 from cliplab_backend.schemas import ModelPackage
 
 
 @dataclass(frozen=True)
 class PackageConfig:
     model_id: str
-    version: str
-    size: int
-    description: str
     filename: str
     source_url: str
 
 
 class ModelManager:
-    STTN_RUNTIME_FILENAME = "sttn_auto.pth"
-    STTN_BUILTIN_MARKER = "sttn_auto.builtin"
-
     def __init__(self) -> None:
-        self.download_status: dict[str, str] = {
-            "sttn_auto": "ready",
-            "lama": "idle",
+        self.download_status: dict[str, str] = {}
+        self.registry = {
+            "sttn_auto": PackageConfig("sttn_auto", "sttn_auto.pth", settings.sttn_auto_model_url),
+            "lama": PackageConfig("lama", "big-lama.pt", settings.lama_model_url),
         }
-        self.registry: dict[str, PackageConfig] = {
-            "sttn_auto": PackageConfig(
-                model_id="sttn_auto",
-                version="mvp-sttn-ready",
-                size=95 * 1024 * 1024,
-                description="已接入 STTN 推理入口；装好 torch 并下载权重后会启用真实模型，否则自动回退到内置时序修复。",
-                filename=self.STTN_RUNTIME_FILENAME,
-                source_url=settings.sttn_auto_model_url,
-            ),
-            "lama": PackageConfig(
-                model_id="lama",
-                version="1.0.0",
-                size=128 * 1024 * 1024,
-                description="LaMa 兼容兜底模型，适合单帧或轻量视频修复。",
-                filename="big-lama.pt",
-                source_url=settings.lama_model_url,
-            ),
-        }
-        self._mark_builtin_installed()
-
-    def _mark_builtin_installed(self) -> None:
-        marker = settings.models_dir / self.STTN_BUILTIN_MARKER
-        if not marker.exists():
-            marker.write_text("builtin", encoding="utf-8")
-
-    def _path_for(self, config: PackageConfig) -> Path:
-        return settings.models_dir / config.filename
 
     def get_runtime_path(self, model_id: str) -> Path:
         if model_id not in self.registry:
             raise ValueError(f"Unknown model package: {model_id}")
-        return self._path_for(self.registry[model_id])
-
-    def has_builtin_fallback(self, model_id: str) -> bool:
-        return model_id == "sttn_auto" and (settings.models_dir / self.STTN_BUILTIN_MARKER).exists()
+        if model_id == "sttn_auto" and (graph := verified_graph()):
+            return graph
+        return settings.models_dir / self.registry[model_id].filename
 
     def list_packages(self) -> list[ModelPackage]:
+        # Older builds wrote a "sttn_auto.builtin" marker even without weights.
+        # Never treat that marker or a partial download as a usable model.
+        graph = verified_graph()
+        torch = importlib.util.find_spec("torch") is not None
         packages: list[ModelPackage] = []
         for item in self.registry.values():
-            installed = self._path_for(item).exists() or self.has_builtin_fallback(item.model_id)
-            packages.append(
-                ModelPackage(
-                    id=item.model_id,
-                    version=item.version,
-                    size=item.size,
-                    installed=installed,
-                    downloadStatus="ready" if installed else self.download_status.get(item.model_id, "idle"),  # type: ignore[arg-type]
-                    checksum=None,
-                    description=item.description,
-                )
-            )
+            path = self.get_runtime_path(item.model_id)
+            installed = False
+            if item.model_id == "sttn_auto":
+                installed = bool(graph or torch_weights())
+                if graph:
+                    description = "已校验内置权重。去字幕时优先使用 DirectML 显卡加速，任务完成后可查看实际引擎。"
+                elif installed:
+                    description = "已找到本地 PyTorch 权重，首次修复时加载。"
+                else:
+                    description = "未找到可用的 STTN 权重和运行环境。仍可使用文字水印和整框修复。"
+            else:
+                if not item.source_url and not path.is_file():
+                    continue
+                installed = torch and path.is_file() and path.stat().st_size > 0
+                description = "可选的单帧图像修复模型，供本地 PyTorch 环境使用。"
+            packages.append(ModelPackage(
+                id=item.model_id,
+                version="vsr-fp16" if graph and item.model_id == "sttn_auto" else "local",
+                size=path.stat().st_size if installed else 0,
+                installed=installed,
+                downloadStatus="ready" if installed else self.download_status.get(item.model_id, "idle"),
+                canDownload=bool(not installed and torch and item.source_url),
+                checksum=GRAPH_SHA256 if graph and item.model_id == "sttn_auto" else None,
+                description=description,
+            ))
+        packages.append(ModelPackage(
+            id="opencv_motion", version="builtin", size=0, installed=True, downloadStatus="ready",
+            description="按文字笔画或选区修补，优先使用同一镜头的邻帧背景。适合小范围文字和图标。",
+        ))
         return packages
 
     async def download(self, model_id: str) -> ModelPackage:
-        if model_id not in self.registry:
-            raise ValueError(f"Unknown model package: {model_id}")
+        current = self.list_by_id(model_id)
+        if current.installed:
+            return current
+        if not current.canDownload:
+            raise ValueError("当前环境没有可用的模型下载地址或推理依赖。")
+        if self.download_status.get(model_id) == "downloading":
+            return current
         package = self.registry[model_id]
-        destination = self._path_for(package)
-        if destination.exists():
-            self.download_status[model_id] = "ready"
-            return self.list_by_id(model_id)
-        if not package.source_url:
-            raise ValueError(f"Model URL not configured for {model_id}. Set CLIPLAB_{model_id.upper()}_MODEL_URL first.")
-
+        destination = self.get_runtime_path(model_id)
         self.download_status[model_id] = "downloading"
         try:
-            async with httpx.AsyncClient(follow_redirects=True, timeout=None) as client:
-                async with client.stream("GET", package.source_url) as response:
-                    response.raise_for_status()
-                    with destination.open("wb") as output:
-                        async for chunk in response.aiter_bytes():
-                            output.write(chunk)
-            self.download_status[model_id] = "ready"
+            with tempfile.TemporaryDirectory(dir=destination.parent) as work:
+                partial = Path(work) / "model.part"
+                async with httpx.AsyncClient(follow_redirects=True, timeout=60) as client:
+                    async with client.stream("GET", package.source_url) as response:
+                        response.raise_for_status()
+                        with partial.open("wb") as output:
+                            async for chunk in response.aiter_bytes():
+                                output.write(chunk)
+                if not partial.stat().st_size:
+                    raise ValueError("下载的模型文件为空。")
+                partial.replace(destination)
+            self.download_status.pop(model_id, None)
         except Exception:
             self.download_status[model_id] = "failed"
-            if destination.exists():
-                destination.unlink(missing_ok=True)
             raise
         return self.list_by_id(model_id)
 

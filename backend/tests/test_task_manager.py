@@ -60,11 +60,16 @@ def test_login_is_available_for_resolution_and_download_but_not_persisted(tmp_pa
 
 
 class StubWatermarkService:
-    def process(self, input_path, output_directory, region, algorithm, progress_callback):
+    def process(self, input_path, output_directory, region, algorithm, progress_callback, mask_mode):
+        assert mask_mode == "subtitle"
         progress_callback(90)
         return WatermarkProcessResult(
             output_path=f"{output_directory}/demo_no_watermark.mp4",
             audio_merged=False,
+            engine="sttn_directml",
+            encoder="h264_nvenc",
+            total_frames=123,
+            repaired_frames=104,
             warning_message="音轨合并失败，已输出静音视频：demo warning",
         )
 
@@ -90,6 +95,7 @@ def test_task_manager_persists_warning_metadata_for_watermark_tasks(tmp_path):
                     outputDirectory="/tmp/output",
                     region=WatermarkRegion(x=0.1, y=0.2, width=0.3, height=0.2),
                     algorithm="sttn_auto",
+                    maskMode="subtitle",
                 )
             )
             await asyncio.wait_for(manager.queue.join(), timeout=2)
@@ -103,5 +109,11 @@ def test_task_manager_persists_warning_metadata_for_watermark_tasks(tmp_path):
     assert task.status == "succeeded"
     assert task.outputPath == "/tmp/output/demo_no_watermark.mp4"
     assert task.metadata["audioMerged"] is False
+    assert task.metadata["maskMode"] == "subtitle"
+    assert task.metadata["engine"] == "sttn_directml"
+    assert task.metadata["encoder"] == "h264_nvenc"
+    assert task.metadata["totalFrames"] == 123
+    assert task.metadata["repairedFrames"] == 104
+    assert task.metadata["elapsedSeconds"] >= 0
     assert task.metadata["warnings"] == ["音轨合并失败，已输出静音视频：demo warning"]
     assert any(log.level == "warning" and "音轨合并失败" in log.message for log in logs)

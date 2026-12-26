@@ -1,3 +1,4 @@
+import { cookieKey, emptyCookies, firstShareLink } from "../src/shared/platforms.js";
 import type { AppConfig, BatchDownloadResponse, DownloadBatch, LoginPlatform } from "../src/shared/types.js";
 import type { LoginStore } from "./platform-login.js";
 
@@ -9,24 +10,8 @@ export function localBackend(url: URL): boolean {
 function requestedPlatforms(shareUrls: string[]) {
   const requested = new Set<LoginPlatform>();
   for (const text of shareUrls) {
-    const share = text.replace(/(https?)\\:\/\//gi, "$1://");
-    for (const match of share.matchAll(/https?:\/\/[^\s<>"{}|\\^\x60\[\]]+/gi)) {
-      try {
-        const url = new URL(match[0].replace(/[，。；！？、【】《》）』」'.,;!?)>]+$/, ""));
-        if (url.username || url.password || url.port) continue;
-        // One task per input, using the first supported URL as the resolver does.
-        if (/(?:^|\.)(?:douyin|iesdouyin)\.com$/i.test(url.hostname)) {
-          requested.add("douyin");
-          break;
-        }
-        if (/(?:^|\.)(?:kuaishou\.com|chenzhongtech\.(?:com|cn))$/i.test(url.hostname)) {
-          requested.add("kuaishou");
-          break;
-        }
-      } catch {
-        // Leave ordinary invalid-link reporting to the existing task resolver.
-      }
-    }
+    const share = firstShareLink(text);
+    if (share) requested.add(share.platform);
   }
   return requested;
 }
@@ -38,9 +23,9 @@ export async function submitDownloads(
       typeof batch.outputDirectory !== "string") throw new Error("下载参数不完整。");
   const endpoint = new URL(config.backendUrl.replace(/\/+$/, "") + "/api/tasks/download/batch");
   const platforms = requestedPlatforms(batch.shareUrls);
-  const body = { shareUrls: batch.shareUrls, outputDirectory: batch.outputDirectory, douyinCookie: "", kuaishouCookie: "" };
+  const body = { shareUrls: batch.shareUrls, outputDirectory: batch.outputDirectory, ...emptyCookies };
   for (const platform of platforms) {
-    const key = platform === "douyin" ? "douyinCookie" : "kuaishouCookie";
+    const key = cookieKey(platform);
     const header = store.forDownload(platform, config[key] || "");
     if (header && !localBackend(endpoint)) throw new Error("为保护登录信息，带 Cookie 的下载仅支持本机后端。");
     if (/[^\x20-\x7e]/.test(header)) throw new Error("手动填写的 Cookie 含有换行或无效字符，请检查后重试。");

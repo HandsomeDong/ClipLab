@@ -24,7 +24,8 @@ from cliplab_backend.schemas import (
 )
 from cliplab_backend.services.events import EventBus
 from cliplab_backend.services.model_manager import ModelManager
-from cliplab_backend.services.resolver import ResolverService, detect_platform, extract_share_url
+from cliplab_backend.services.resolver import ResolverService
+from cliplab_backend.services.media_web import detect_platform, display_link, extract_share_url
 from cliplab_backend.services.server_info import build_server_info
 from cliplab_backend.services.task_manager import TaskManager
 from cliplab_backend.services.watermark import WatermarkService
@@ -101,7 +102,7 @@ async def server_info() -> ServerInfo:
 @app.post("/api/resolve-link")
 async def resolve_link(payload: ResolveLinkRequest):
     try:
-        media = resolver.resolve(payload.shareUrl, payload.douyinCookie, payload.kuaishouCookie)
+        media = await asyncio.to_thread(resolver.resolve, payload.shareUrl, cookies=payload)
         return ResolveLinkResponse(type="single", media=media)
     except HTTPException:
         raise
@@ -122,7 +123,7 @@ async def create_download_task(payload: CreateDownloadTaskRequest, request: Requ
         await task_manager.log_external(
             "info",
             "remote_web" if source == "remote_web" else "api",
-            f"收到下载任务：{payload.shareUrl}",
+            f"收到下载任务：{task.input}",
             {"outputDirectory": normalized.outputDirectory},
         )
         return task
@@ -147,13 +148,12 @@ async def create_batch_download_tasks(payload: CreateBatchDownloadRequest, reque
                     CreateDownloadTaskRequest(
                         shareUrl=normalized,
                         outputDirectory=output_dir,
-                        douyinCookie=payload.douyinCookie if platform == "douyin" else "",
-                        kuaishouCookie=payload.kuaishouCookie if platform == "kuaishou" else "",
+                        **({platform + "Cookie": payload.cookie_for(platform)} if platform != "unknown" else {}),
                     )
                 )
                 tasks.append(task)
             except Exception as error:  # pragma: no cover - defensive around task creation
-                failed.append(BatchTaskError(input=normalized, error=str(error)))
+                failed.append(BatchTaskError(input=display_link(normalized), error="创建下载任务失败。"))
 
         if not tasks and failed:
             raise HTTPException(status_code=400, detail=failed[0].error)
@@ -275,9 +275,9 @@ async def remote_page() -> HTMLResponse:
     <div class="wrap">
       <section class="card">
         <h1>ClipLab 内网下载提交</h1>
-        <p>在同一内网下，用手机提交短视频下载任务，桌面端会实时同步显示。</p>
+        <p>在同一内网下，用手机提交视频和图文下载任务，桌面端会实时同步显示。</p>
         <input id="outputDirectory" placeholder="输出目录，可留空让桌面端使用默认目录" />
-        <textarea id="shareUrl" rows="5" placeholder="粘贴抖音或快手分享文案 / 链接"></textarea>
+        <textarea id="shareUrl" rows="5" placeholder="粘贴抖音、快手、小红书、B 站或 TikTok 的分享文案 / 链接"></textarea>
         <button id="submitButton">提交下载任务</button>
         <p id="notice" class="meta"></p>
       </section>
@@ -314,24 +314,32 @@ async def remote_page() -> HTMLResponse:
         return text ? JSON.parse(text) : null;
       }
 
+      function renderRows(container, rows, empty) {
+        container.replaceChildren();
+        for (const row of rows.length ? rows : [[empty]]) {
+          const item = document.createElement("div");
+          item.className = "item";
+          row.forEach((value, i) => {
+            const field = document.createElement(i === 0 ? "strong" : "div");
+            if (i > 0) field.className = "meta";
+            field.textContent = value;
+            item.append(field);
+          });
+          container.append(item);
+        }
+      }
+
       function renderTasks(tasks) {
-        taskList.innerHTML = tasks.slice(0, 8).map((task) => `
-          <div class="item">
-            <strong>${task.type === "download" ? "下载任务" : "去水印任务"}</strong>
-            <div class="meta">${task.input}</div>
-            <div class="meta">状态：${task.status} · 进度：${task.progress}%</div>
-          </div>
-        `).join("") || "<div class='item'>还没有任务</div>";
+        renderRows(taskList, tasks.slice(0, 8).map(task => [
+          task.type === "download" ? (task.metadata?.mediaType === "gallery" ? "图文下载" : "下载任务") : "去水印任务",
+          task.input, "状态：" + task.status + " · 进度：" + task.progress + "%"
+        ]), "还没有任务");
       }
 
       function renderLogs(logs) {
-        logList.innerHTML = logs.slice(0, 10).map((log) => `
-          <div class="item">
-            <strong>${log.source}</strong>
-            <div class="meta">${log.message}</div>
-            <div class="meta">${new Date(log.createdAt).toLocaleString()}</div>
-          </div>
-        `).join("") || "<div class='item'>还没有日志</div>";
+        renderRows(logList, logs.slice(0, 10).map(log => [
+          log.source, log.message, new Date(log.createdAt).toLocaleString()
+        ]), "还没有日志");
       }
 
       async function refresh() {

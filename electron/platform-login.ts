@@ -3,14 +3,12 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync 
 import path from "node:path";
 import type { Cookie, SafeStorage } from "electron";
 import type { LoginPlatform, LoginState, LoginStates } from "../src/shared/types.js";
+import { sites as loginSites, platforms } from "../src/shared/platforms.js";
 
-export const loginSites = {
-  douyin: { name: "抖音", url: "https://www.douyin.com/", domain: "douyin.com" },
-  kuaishou: { name: "快手", url: "https://www.kuaishou.com/brilliant", domain: "kuaishou.com" }
-} as const;
+export { loginSites };
 
 export function assertPlatform(value: unknown): asserts value is LoginPlatform {
-  if (value !== "douyin" && value !== "kuaishou") throw new Error("不支持该登录平台。");
+  if (typeof value !== "string" || !Object.prototype.hasOwnProperty.call(loginSites, value)) throw new Error("不支持该登录平台。");
 }
 
 export function isLoginPage(platform: LoginPlatform, url: string): boolean {
@@ -33,7 +31,10 @@ const sessionNames = {
   kuaishou: new Set([
     "kuaishou.server.web_st", "kuaishou.server.web_ph",
     "kuaishou.server.webday7_st", "kuaishou.server.webday7_ph"
-  ])
+  ]),
+  xiaohongshu: new Set(["web_session"]),
+  bilibili: new Set(["SESSDATA"]),
+  tiktok: new Set(["sessionid", "sessionid_ss", "sid_tt"])
 };
 
 type SavedCookie = Pick<Cookie, "name" | "value" | "expirationDate">;
@@ -52,7 +53,7 @@ function hasSession(platform: LoginPlatform, entries: SavedCookie[]) {
 
 export function loginCookies(platform: LoginPlatform, cookies: Cookie[]): SavedCookie[] | null {
   const site = loginSites[platform];
-  const host = new URL(site.url).hostname;
+  const host = "www." + site.domain;
   const entries: SavedCookie[] = [];
   const now = Date.now() / 1000;
   for (const cookie of cookies) {
@@ -113,7 +114,7 @@ export class LoginStore {
   }
 
   states(): LoginStates {
-    return { douyin: this.read("douyin").state, kuaishou: this.read("kuaishou").state };
+    return Object.fromEntries(platforms.map(id => [id, this.read(id).state])) as LoginStates;
   }
 
   forDownload(platform: LoginPlatform, manual: string): string {

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import re
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -10,6 +11,7 @@ import yaml
 from lxml import html as lxml_html
 
 from cliplab_backend.schemas import MediaSource
+from cliplab_backend.services.media_web import MediaError, gallery, https_url, page_data, urls
 
 
 @contextmanager
@@ -79,7 +81,6 @@ class KuaishouResolver:
         "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
         "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
         "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
-        "Accept-Encoding": "gzip, deflate, br",
         "Connection": "keep-alive",
     }
 
@@ -125,12 +126,14 @@ class KuaishouResolver:
             return "fw_photo"
         return "unknown"
 
-    def resolve_short_url(self, url: str, cookie: str = "") -> str:
-        """解析短链接，获取真实视频 URL"""
+    def _share_response(self, url: str, cookie: str) -> httpx.Response:
         with _request_client(self.client, cookie) as client:
-            response = client.get(url, headers=self.PC_HEADERS)
+            response = client.get(https_url(url), headers=self.PC_HEADERS)
         response.raise_for_status()
-        return str(response.url)
+        return response
+
+    def resolve_short_url(self, url: str, cookie: str = "") -> str:
+        return str(self._share_response(url, cookie).url)
 
     def _extract_video_id_from_url(self, url: str, cookie: str = "", *, follow_short: bool = True) -> str | None:
         """从 URL 中提取视频 ID"""
@@ -338,12 +341,75 @@ class KuaishouResolver:
         minutes, seconds = divmod(remainder, 60)
         return f"{hours:02d}:{minutes:02d}:{seconds:02d}"
 
+    @staticmethod
+    def _atlas_urls(value, hosts) -> list[str]:
+        if direct := urls(value):
+            return direct
+        if not isinstance(value, str) or not value:
+            return []
+        result = []
+        for entry in hosts or []:
+            host = entry.get("cdn") if isinstance(entry, dict) else entry
+            if isinstance(host, str) and host:
+                base = host if "://" in host else "https://" + host.lstrip("/")
+                result.extend(urls(base.rstrip("/") + "/" + value.lstrip("/")))
+        return result
+
+    def parse_post(self, html: str, url: str, video_id: str) -> MediaSource | None:
+        # The mobile share page places the selected photo next to its atlas
+        # under an opaque page key. A desktop page uses a keyed Apollo store.
+        state = page_data(html, "INIT_STATE")
+        post = next((obj for obj in [state, *state.values()] if isinstance(obj, dict) and obj.get("photo")), {})
+        photo = post.get("photo")
+        if not photo:
+            records = page_data(html, "__APOLLO_STATE__").get("defaultClient") or {}
+            photo = records.get("VisionVideoDetailPhoto:" + video_id)
+        if not isinstance(photo, dict):
+            return None
+        if photo.get("photoStatus") not in (None, 0, "0") or photo.get("private") is True:
+            raise MediaError("快手作品暂不可用，请确认你有权查看这条作品。")
+
+        extra = photo.get("ext_params") or photo.get("extParams") or {}
+        if isinstance(extra, str):
+            try:
+                extra = json.loads(extra)
+            except ValueError:
+                extra = {}
+        atlas = post.get("atlas") or photo.get("atlas") or extra.get("atlas") or {}
+        if isinstance(atlas, str):
+            atlas = json.loads(atlas)
+        details = dict(
+            platform="kuaishou", shareUrl=url, resolvedId=video_id,
+            title=photo.get("caption") or f"快手作品_{video_id}",
+            author=photo.get("userName") or photo.get("authorName") or "Unknown",
+            duration=(photo.get("duration") or 0) / 1000,
+        )
+        if atlas.get("list") or "ATLAS" in str(photo.get("photoType", "")):
+            hosts = atlas.get("cdn") or atlas.get("cdnList")
+            pictures = [self._atlas_urls(path, hosts) for path in atlas.get("list") or []]
+            audio = self._atlas_urls(atlas.get("music"), atlas.get("musicCdnList") or atlas.get("musicCdn"))
+            audio = audio or urls((photo.get("soundTrack") or {}).get("audioUrls"))
+            return gallery(**details, pictures=pictures, audio=audio)
+        videos = urls(photo.get("mainMvUrls"), photo.get("photoUrl"), photo.get("playUrl"))
+        if not videos:
+            return None
+        return MediaSource(**details, coverUrl=(urls(photo.get("coverUrls")) or [None])[0],
+                           downloadUrl=videos[0], videoBackups=videos[1:])
+
     def resolve_video(self, url: str, cookie: str = "") -> MediaSource | None:
-        """解析视频 URL，返回 MediaSource"""
-        video_id = self._extract_video_id_from_url(url, cookie)
+        share = None
+        if (self.SHORT_URL_PATTERN.match(url) or self.FW_PHOTO_PATTERN.match(url)
+                or self.REDIRECT_FW_PHOTO_PATTERN.match(url)):
+            share = self._share_response(url, cookie)
+        final_url = str(share.url) if share is not None else url
+        video_id = self._extract_video_id_from_url(final_url, follow_short=False)
         video_id = (video_id or "").split("#", 1)[0].rstrip("/")
         if not re.fullmatch(r"[a-zA-Z0-9_-]+", video_id):
             return None
+        if share is not None:
+            media = self.parse_post(share.text, url, video_id)
+            if media:
+                return media
 
         # 构建干净的 URL，不带查询参数
         full_url = f"https://www.kuaishou.com/short-video/{video_id}"
@@ -355,6 +421,9 @@ class KuaishouResolver:
             response.raise_for_status()
             html = response.text
 
+            media = self.parse_post(html, url, video_id)
+            if media:
+                return media
             video = self.parse_web_page(html, video_id)
 
             if not video:
@@ -370,6 +439,8 @@ class KuaishouResolver:
                 coverUrl=video.cover_url,
                 downloadUrl=video.download_url,
             )
+        except MediaError:
+            raise
         except Exception:
             return None
 

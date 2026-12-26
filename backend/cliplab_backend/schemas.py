@@ -27,6 +27,14 @@ class MediaSource(BaseModel):
     duration: float
     coverUrl: str | None = None
     downloadUrl: str | None = None
+    mediaType: Literal["video", "gallery"] = "video"
+    imageUrls: list[str] = Field(default_factory=list)
+    audioUrl: str | None = None
+    videoSegments: list[str] = Field(default_factory=list)
+    # Fallback addresses are transient. Only the first choice belongs in the API.
+    imageBackups: list[list[str]] = Field(default_factory=list, exclude=True, repr=False)
+    audioBackups: list[str] = Field(default_factory=list, exclude=True, repr=False)
+    videoBackups: list[str] = Field(default_factory=list, exclude=True, repr=False)
 
 
 class TaskRecord(BaseModel):
@@ -60,19 +68,35 @@ class ModelPackage(BaseModel):
     installed: bool
     downloadStatus: Literal["idle", "downloading", "failed", "ready"]
     checksum: str | None = None
+    canDownload: bool = False
     description: str
 
 
-class ResolveLinkRequest(BaseModel):
+class PlatformCookies(BaseModel):
+    douyinCookie: str = Field("", repr=False)
+    kuaishouCookie: str = Field("", repr=False)
+    xiaohongshuCookie: str = Field("", repr=False)
+    bilibiliCookie: str = Field("", repr=False)
+    tiktokCookie: str = Field("", repr=False)
+
+    def retain_only(self, platform: str = "") -> None:
+        for field in PlatformCookies.model_fields:
+            if field != platform + "Cookie":
+                setattr(self, field, "")
+
+    def cookie_for(self, platform: str) -> str:
+        key = platform + "Cookie"
+        return getattr(self, key) if key in PlatformCookies.model_fields else ""
+
+
+class ResolveLinkRequest(PlatformCookies):
     shareUrl: str
-    douyinCookie: str = ""
-    kuaishouCookie: str = ""
 
 
 class ResolveLinkResponse(BaseModel):
     """解析链接响应"""
-    type: Literal["single", "batch"]  # 单视频还是批量（用户主页）
-    media: MediaSource | None = None  # 单视频时使用
+    type: Literal["single", "batch"]  # 单作品还是批量（用户主页）
+    media: MediaSource | None = None  # 单作品时使用
     mediaList: list[MediaSource] = Field(default_factory=list)  # 批量时使用
     userId: str | None = None  # 用户 ID（批量时）
     userName: str | None = None  # 用户名（批量时）
@@ -80,18 +104,13 @@ class ResolveLinkResponse(BaseModel):
     photoCount: int = 0  # 作品数（批量时）
 
 
-class CreateDownloadTaskRequest(BaseModel):
-    shareUrl: str
+class CreateDownloadTaskRequest(ResolveLinkRequest):
     outputDirectory: str
-    douyinCookie: str = ""
-    kuaishouCookie: str = ""
 
 
-class CreateBatchDownloadRequest(BaseModel):
+class CreateBatchDownloadRequest(PlatformCookies):
     shareUrls: list[str]
     outputDirectory: str
-    douyinCookie: str = ""
-    kuaishouCookie: str = ""
 
 
 class BatchTaskError(BaseModel):
@@ -109,6 +128,7 @@ class CreateWatermarkTaskRequest(BaseModel):
     outputDirectory: str = ""
     region: WatermarkRegion
     algorithm: AlgorithmId = "sttn_auto"
+    maskMode: Literal["auto", "subtitle", "subtitle_all", "smart", "box"] = "auto"
 
 
 class ClearHistoryResponse(BaseModel):

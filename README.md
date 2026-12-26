@@ -2,7 +2,7 @@
 
 [English README](./README_EN.md)
 
-ClipLab（七里翔短视频下载工具）适用于 Windows 和 macOS。它支持从分享文案中提取链接、批量下载获准保存的视频，也可以为本地视频框选去水印区域。桌面端使用 Electron、React 和 TypeScript，后端使用 FastAPI。
+ClipLab（七里翔短视频下载工具）适用于 Windows 和 macOS。它支持从分享文案中提取链接、批量下载获准保存的视频和图文作品，也可以为本地视频框选去水印区域。桌面端使用 Electron、React 和 TypeScript，后端使用 FastAPI。
 
 > **项目用途与使用责任**
 >
@@ -27,24 +27,25 @@ ClipLab（七里翔短视频下载工具）适用于 Windows 和 macOS。它支�
 
 ## 功能概览
 
-- 支持从整段分享文案中提取真实视频链接
-- 当前支持平台：`抖音`、`快手`
-- 桌面端支持批量输入下载
+- 支持从分享文案中提取单条作品链接，同一批可混合多个平台
+- 支持抖音、快手、小红书、哔哩哔哩（B 站）和 TikTok 视频
+- 支持抖音、快手、小红书和 TikTok 图文，按顺序保存图片和可用的配套音频
 - 点击“添加链接”可增加输入框，支持 Ctrl / ⌘ + Enter 提交
 - 支持“粘贴”按钮直接读取系统剪贴板
 - 下载文件名优先使用作品标题
 - 标题超过 `10` 个汉字时自动截断
 - 同名文件自动避让，避免覆盖
-- 抖音和快手均可通过官网扫码登录，也可手动填写 Cookie
-- 支持本地视频手动框选区域去水印
+- 五个平台均可在独立的官网窗口扫码登录，也可分别手动填写 Cookie
+- 支持手动框选文字水印和小图标。Windows x64 版支持本地 AI 去字幕
 - 支持在可信局域网用手机打开 `/remote` 提交下载任务并查看进度
 - SQLite 持久化任务和日志，SSE 实时推送任务状态
 
 ## 当前实现边界
 
-- 下载链路目前只实现了抖音、快手单作品下载
+- 每个输入框处理第一条受支持的作品链接。暂不支持批量抓取主页、合集、直播和付费或受保护内容。
+- 仅处理官网为当前访问者提供的媒体。官网可能因地区、账号状态、作品权限或页面改版而不返回内容。
 - 登录信息仅供桌面端使用。登录后仍须遵守平台对作品设置的访问权限。
-- 基础版本使用内置时序修复，不包含可选的 PyTorch 环境和模型权重
+- Windows x64 包内置 STTN 模型和 ONNX Runtime。Windows 和 macOS 均可使用内置运动补偿修复
 
 ## 使用须知与权益反馈
 
@@ -95,7 +96,15 @@ npm ci
 uv sync --project backend --locked --python 3.12 --extra dev
 ```
 
-如果你还想启用更完整的 STTN 推理运行时，再额外安装：
+Windows x64 打包时会自动准备 STTN。开发环境要启用相同的 AI 去字幕功能，可在项目根目录运行一次
+
+```bash
+uv run --no-project --python 3.12 --with onnx==1.24.0 --with numpy==2.3.5 scripts/prepare-sttn.py
+```
+
+脚本从 [VSR 的固定版本](https://github.com/YaoFANGUK/video-subtitle-remover/tree/66241f64c1be5ea6673bb33d10862324258e97ad) 获取权重，在读取权重和生成 ONNX 后分别检查 SHA-256。生成的文件保存在 `backend/build/sttn/`，不会提交到 Git。离线构建时可用 `CLIPLAB_STTN_CHECKPOINT` 指向该版本的 `infer_model.pth`。详见[来源与转换说明](scripts/licenses/VSR-NOTICE.md)及[许可证](scripts/licenses/VSR-LICENSE.md)。
+
+如需使用独立的 PyTorch 开发环境和本地权重，可选装以下依赖
 
 ```bash
 uv sync --project backend --extra dev --extra sttn
@@ -145,7 +154,7 @@ uv run --project backend --locked --extra dev python -m pytest -q backend/tests
 
 ## 使用说明
 
-### 下载视频
+### 下载视频和图文
 
 1. 打开桌面端的“链接下载”页
 2. 选择输出目录
@@ -155,18 +164,20 @@ uv run --project backend --locked --extra dev python -m pytest -q backend/tests
 6. 点击“开始下载”或按 Ctrl / ⌘ + Enter
 7. 在“任务列表”按状态筛选任务，也可在首页“最近任务”点击已完成的条目，打开文件夹
 
-支持的输入形式包括：
+可以粘贴原始链接、短链接或整段分享文案。小红书笔记请保留完整参数。新下载任务的历史记录会去掉链接中的查询参数和片段，只为 B 站保留分 P 序号。
 
-- 纯链接
-- 抖音分享文案
-- 快手分享文案
-- 一段话里夹带一个有效视频链接的文本
+| 平台 | 支持的单条作品 | 保存方式 |
+| --- | --- | --- |
+| 抖音、快手、小红书、TikTok | 视频、图文 | 视频保存为 MP4。图文按作品建立文件夹，图片按原顺序编号 |
+| B 站 | BV 或 av 视频、对应短链接 | 支持 `?p=2` 等指定分 P。音画分离时用内置 FFmpeg 无损封装到一个 MP4 |
+
+图文文件夹中会看到 `001.jpg`、`002.webp` 等文件，后缀由图片实际格式决定。作品提供可用的配套音频时，会另存为 `audio.m4a`、`audio.mp3` 等。没有音频的作品只保存图片。音频下载失败会保留图片并在任务中提示，缺图时不会把不完整的图集标为完成。点击已完成的图文任务可直接打开对应文件夹。
 
 ### 平台登录
 
-对于允许下载且无需登录的作品，可以跳过此步骤。需要登录时，打开 **设置 → 平台登录**，分别管理抖音和快手。
+对于允许下载且无需登录的作品，可以跳过此步骤。需要登录时，打开 **设置 → 平台登录**，分别管理五个平台。要手动填写，点击平台旁的 **手填 Cookie** 展开输入框。
 
-1. 点击对应平台的 **扫码登录**，在官网点击“登录”，选择扫码并用手机确认。遇到安全验证时按官网提示完成。
+1. 点击对应平台的 **扫码登录**，使用对应的手机 App 扫描官网二维码并确认。若官网未直接显示二维码，先点击“登录”并选择扫码。遇到安全验证时按官网提示完成。
 2. 检测成功后，弹窗会关闭，设置页显示“已自动填写”。登录已完成而窗口仍未关闭时，可点 **检测登录**。取消或五分钟超时会保留原记录。
 3. **重新扫码** 可以更新登录。选择 **切换手填 → 移除并切换** 会删除本机扫码记录，之前手填的 Cookie 会重新生效。手填框留空时使用未登录模式。
 
@@ -176,28 +187,31 @@ uv run --project backend --locked --extra dev python -m pytest -q backend/tests
 
 桌面端只向本机后端提交登录信息。解析和下载时按平台匹配 HTTPS 地址，跳转到无关域名时不携带登录信息。手机提交的任务不使用桌面端的 Cookie。扫码方式、额外验证和作品可见范围由平台决定。平台提前撤销登录时，请重新扫码。
 
-### 去水印
+### 去字幕和水印
 
-1. 打开“去水印”页
-2. 选择本地视频
-3. 在预览区拖动框选水印区域
-4. 点击“创建去水印任务”
+在「去水印」页选择自己的视频或已获授权的素材，拖动鼠标框住要处理的区域。原文件会保留，新视频文件名带 `_no_watermark` 后缀。
+
+- **AI 去字幕** 使用 STTN 处理烧录在画面中的文字。Windows x64 版本内置模型，可点「框选底部」，也可以框住最长一行字幕和描边。默认只处理检测到字幕的画面。浅色字或特殊字体漏检时，取消「仅修复有字幕的画面」，会逐帧处理整个选区。
+- **文字水印** 识别小范围笔画，优先从同一镜头的相邻画面补回背景，适用于角标。
+- **整框修复** 适合实心小图标。请尽量贴着图标框选，范围太大容易模糊。
+
+处理在本地完成。Windows 版优先使用 DirectML 推理，可用时采用 NVENC 编码。若使用 CPU 推理，耗时可能明显增加。「任务列表」会显示实际引擎、修复帧数及耗时。大幅运动、复杂纹理和持续遮挡仍可能留下模糊或重建痕迹。
 
 ### 手机 / 局域网提交
 
 1. 打开安装版或便携版，在“设置 → 手机提交”中打开“允许局域网访问”。
 2. 让手机与电脑处于同一可信子网，在手机浏览器输入界面显示的完整 `http://…:8765/remote` 地址。
-3. 粘贴抖音或快手分享文案，点击“提交到电脑”。视频保存到电脑设置的下载目录。
+3. 粘贴支持的作品链接或分享文案，点击“提交到电脑”。视频或图文文件夹将保存到电脑设置的下载目录。
 
 开关默认关闭，开启状态会保存。同一子网内的设备可提交下载，请在离开可信网络前关闭。Windows 防火墙排查见 [Windows 使用说明](WINDOWS.md)。
 
 ## 文件命名规则
 
-- 文件名优先使用作品标题
+- 视频文件和图文文件夹优先使用作品标题
 - 会自动清理文件系统非法字符
-- 如果标题不超过 `10` 个汉字，直接使用标题
+- 文件名主体最长为 180 个 UTF-8 字节，遇到系统保留名称会自动调整
 - 如果标题超过 `10` 个汉字，截到第 `10` 个汉字为止
-- 如果标题为空，则回退为 `<platform>_<resolvedId>.mp4`
+- 没有可用标题时，使用平台名和作品 ID
 - 如果同名文件已存在，则自动追加 ` (2)`、` (3)` 这类后缀
 
 ## 项目结构
@@ -281,25 +295,26 @@ uv run --project backend --locked --extra dev python -m pytest -q backend/tests
 工作流位于 [desktop-release.yml](.github/workflows/desktop-release.yml)。
 
 - 推送到 `main` 或从 Actions 手动运行 **Desktop packages** 会生成测试包，保留 7 天。
-- 推送形如 `v0.1.1` 的 Git 标签时，工作流先检查标签是否与 `package.json` 的 `version` 一致。
+- 推送形如 `v0.2.0` 的 Git 标签时，工作流先检查标签是否与 `package.json` 的 `version` 一致。
 - 若 `main` 上同一提交已通过本工作流的全部检查，且三个构建包均未过期，标签会直接发布这批已验证的文件。否则会重新构建。遇到 GitHub 没有分配到 Mac 主机时，可在 Actions 中单独重试未完成的任务。
 - 三台原生运行器分别执行依赖还原、类型检查、桌面登录测试、后端测试、图标生成、PyInstaller 和 electron-builder 打包。验证脚本从 ZIP / DMG 启动包内后端，使用临时数据目录和随机本地端口，提交中文路径的测试视频并检查输出画面和音轨能否解码。
 - 三项全部成功后，独立的发布任务核对标签指向和四个文件，再附加 SHA-256 清单，一次性发布 GitHub Release。构建任务只有仓库读取权限，发布任务使用 GitHub 自动提供的 `GITHUB_TOKEN`，无需个人令牌。
 
-例如，从 `0.1.1` 发布下一个补丁版本时，先更新版本并推送代码。
+例如，从 `0.1.2` 升级到 `0.2.0` 时，先将 `backend/pyproject.toml` 和 `backend/cliplab_backend/__init__.py` 的版本改为 `0.2.0`，再更新桌面端和锁文件并推送代码。
 
 ```bash
-npm version patch --no-git-tag-version
-git add package.json package-lock.json
-git commit -m "chore: prepare v0.1.2"
+npm version 0.2.0 --no-git-tag-version
+uv lock --project backend
+git add package.json package-lock.json backend/pyproject.toml backend/cliplab_backend/__init__.py backend/uv.lock
+git commit -m "chore: prepare v0.2.0"
 git push origin main
 ```
 
 确认该提交在 Actions 的三个构建均通过后，在同一提交上执行
 
 ```bash
-git tag v0.1.2
-git push origin v0.1.2
+git tag v0.2.0
+git push origin v0.2.0
 ```
 
 网络等临时故障可在 Actions 重试。若需要改代码，请修复后使用新版本号，保留已发布的版本和标签。
@@ -321,7 +336,7 @@ uv run --project backend --locked python scripts/verify-package.py x64
 ```
 
 - 应用图标取自 `public/assets/icons/app-icon.png`，建议使用至少 1024 × 1024 的正方形 PNG。
-- 下载链路会调用系统的 `curl`。高级模型另需安装运行环境和权重。
+- 下载链路会调用系统的 `curl`。Windows x64 发布包中的 AI 去字幕可离线使用，额外的 PyTorch 模型由开发者单独配置。
 - 如果去水印时音轨合并失败，任务会保留静音结果，并在任务列表和日志中显示警告。
 
 ## 故障排查
@@ -331,10 +346,11 @@ uv run --project backend --locked python scripts/verify-package.py x64
 - 确认系统已安装 `ffmpeg`
 - 或通过 `CLIPLAB_FFMPEG_PATH` 指定路径
 
-### 2. 抖音解析失败
+### 2. 作品解析失败
 
 - 如果平台拒绝访问、提示限流或作品可见范围受限，请停止请求。若只是网络中断，可在连接恢复后重试。
-- 平台允许下载但要求登录时，请在设置页为抖音扫码登录，或手动填写本人账号的 Cookie。
+- 平台允许下载但要求登录时，请在设置页为对应平台扫码登录，或手动填写本人账号的 Cookie。
+- 请保留整段分享文案，尤其是小红书笔记链接的参数。B 站链接应指向单条视频或具体分 P。
 
 ### 3. 端口 `8765` 被占用
 

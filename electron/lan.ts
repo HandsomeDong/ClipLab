@@ -1,3 +1,4 @@
+import { firstShareLink } from "../src/shared/platforms.js";
 import { createServer, type Server } from "node:http";
 import { networkInterfaces } from "node:os";
 import { createSocket } from "node:dgram";
@@ -82,9 +83,8 @@ export async function setLan(enabled: boolean, config: () => AppConfig) {
           if (body.length > 8192) return reply(413, {detail:"分享内容过长"});
         }
         const input = JSON.parse(body)?.shareUrl;
-        const link = typeof input === "string" && input.match(/https?:\/\/[^\s<>"{}|\\^\x60\[\]]+/i)?.[0];
-        if (!link || !/^https?:\/\/(?:[a-z0-9-]+\.)*(?:douyin\.com|iesdouyin\.com|kuaishou\.com|chenzhongtech\.com)\//i.test(link))
-          return reply(400, {detail:"请粘贴抖音或快手分享链接"});
+        const link = typeof input === "string" && firstShareLink(input)?.link;
+        if (!link) return reply(400, {detail:"请粘贴抖音、快手、小红书、B 站或 TikTok 的分享链接"});
         response = await fetch(endpoint + "download", {method:"POST", headers:{"Content-Type":"application/json","x-cliplab-source":"remote_web"},
           body:JSON.stringify({shareUrl:link, outputDirectory:config().downloadOutputDirectory}), signal:AbortSignal.timeout(8000)});
       } else {

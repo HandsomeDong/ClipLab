@@ -2,8 +2,8 @@ import { ipcRenderer } from "electron";
 
 // This script is only installed on the local toolbar, never on the website.
 window.addEventListener("DOMContentLoaded", () => {
-  const douyin = new URLSearchParams(location.search).get("platform") === "douyin";
-  document.getElementById("title")!.textContent = (douyin ? "抖音" : "快手") + "扫码登录";
+  const name = new URLSearchParams(location.search).get("name") ?? "";
+  document.getElementById("title")!.textContent = name + "扫码登录";
   for (const action of ["cancel", "refresh", "check"]) {
     document.getElementById(action)!.addEventListener("click", () => ipcRenderer.send("login:action", action));
   }

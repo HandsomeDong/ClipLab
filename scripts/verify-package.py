@@ -14,12 +14,21 @@ import time
 from urllib.request import build_opener, ProxyHandler, Request
 from zipfile import ZipFile
 
+import cv2
 from imageio_ffmpeg import get_ffmpeg_exe
+import numpy as np
 
 
 ROOT = Path(__file__).resolve().parents[1]
 VERSION = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))["version"]
 PREFIX = ROOT / "release" / f"ClipLab-{VERSION}"
+
+
+def is_user_data(name: str) -> bool:
+    return name.lower() in {
+        "cookies", "history", "local state", "logins", "config.json", ".env", "app-data", "local storage",
+        "douyin.bin", "kuaishou.bin", "xiaohongshu.bin", "bilibili.bin", "tiktok.bin",
+    } or name.lower().endswith((".sqlite", ".sqlite3", ".sqlite-wal", ".sqlite3-wal"))
 
 
 def check_desktop_files(archive):
@@ -32,6 +41,7 @@ def check_desktop_files(archive):
         "dist-electron/electron/main.js", "dist-electron/electron/preload.cjs",
         "dist-electron/electron/login-preload.cjs", "dist-electron/electron/login-window.js",
         "dist-electron/electron/platform-login.js", "dist-electron/electron/downloads.js",
+        "dist-electron/src/shared/platforms.js",
     ):
         entry = {"files": files}
         for part in relative.split("/"):
@@ -41,7 +51,7 @@ def check_desktop_files(archive):
 
     def check_names(entries):
         for name, entry in entries.items():
-            if name.lower() in {"cookies", "cliplab.sqlite3", "douyin.bin", "kuaishou.bin", "local state"}:
+            if is_user_data(name):
                 raise RuntimeError(f"User data in application archive: {name}")
             if "files" in entry:
                 check_names(entry["files"])
@@ -79,6 +89,8 @@ def embedded_backend(arch: str, work: Path):
             with package.open("resources/app.asar") as archive:
                 check_desktop_files(archive)
             for name in package.namelist():
+                if any(is_user_data(part) for part in Path(name).parts):
+                    raise RuntimeError("Unexpected user data in the Windows package")
                 if name.startswith("resources/backend/dist/"):
                     package.extract(name, work)
             yield work / backend
@@ -104,24 +116,37 @@ def embedded_backend(arch: str, work: Path):
 
 
 def check_video(client, url: str, work: Path):
-    # Generate a tiny local fixture with an audio track, then require both streams
-    # to decode after the bundled backend has processed a real queued task.
+    # A short, silent audio track must never shorten the twelve video frames.
+    # The text is only present in the middle, and the original is known.
     source = work / "测试 片段.mp4"
     ffmpeg = get_ffmpeg_exe()
+    clean = np.full((360, 640, 3), (65, 75, 85), dtype=np.uint8)
+    frames = np.repeat(clean[None], 12, axis=0)
+    for frame in frames[2:10]:
+        for color, stroke in ((0, 6), (255, 2)):
+            cv2.putText(frame, "CLIP LAB", (232, 328), cv2.FONT_HERSHEY_DUPLEX, 1.1,
+                        (color, color, color), stroke, cv2.LINE_AA)
     subprocess.run([
-        ffmpeg, "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=24",
-        "-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo", "-t", "0.5",
-        "-c:v", "mpeg4", "-c:a", "aac", str(source),
-    ], check=True, timeout=30)
+        ffmpeg, "-v", "error", "-f", "rawvideo", "-s", "640x360", "-framerate", "24",
+        "-pix_fmt", "bgr24", "-i", "pipe:0", "-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo:d=0.26",
+        "-c:v", "libx264", "-crf", "14", "-pix_fmt", "yuv420p", "-c:a", "aac", str(source),
+    ], input=frames.tobytes(), check=True, timeout=30)
+    windows = sys.platform == "win32"
+    if windows:
+        with client.open(url + "/api/models", timeout=10) as response:
+            model = next(item for item in json.load(response) if item["id"] == "sttn_auto")
+        if not model["installed"] or model["version"] != "vsr-fp16" or not model["checksum"]:
+            raise RuntimeError("Missing or invalid packaged STTN graph")
     request = Request(url + "/api/tasks/remove-watermark", json.dumps({
         "inputPath": str(source),
         "outputDirectory": str(work),
-        "region": {"x": 0.3, "y": 0.7, "width": 0.2, "height": 0.1},
+        "region": {"x": 0.26, "y": 0.78, "width": 0.48, "height": 0.2},
+        "maskMode": "subtitle" if windows else "smart",
         "algorithm": "sttn_auto",
     }).encode(), {"Content-Type": "application/json"})
     with client.open(request, timeout=10) as response:
         task = json.load(response)
-    deadline = time.monotonic() + 45
+    deadline = time.monotonic() + 120
     while task["status"] in {"queued", "running"}:
         if time.monotonic() > deadline:
             raise TimeoutError("Packaged video task stalled")
@@ -130,11 +155,23 @@ def check_video(client, url: str, work: Path):
             task = json.load(response)
     if task["status"] != "succeeded" or not task["metadata"].get("audioMerged"):
         raise RuntimeError(f"Packaged video task failed: {task}")
-    subprocess.run([
+    meta = task["metadata"]
+    if windows and meta["engine"] not in ("sttn_directml", "sttn_cpu"):
+        raise RuntimeError("Windows subtitle task silently bypassed its AI model")
+    if meta["totalFrames"] != 12 or meta["repairedFrames"] != 8:
+        raise RuntimeError(f"Incorrect subtitle frame counts: {meta}")
+    raw = subprocess.check_output([
         ffmpeg, "-v", "error", "-xerror", "-i", task["outputPath"],
-        "-map", "0:v:0", "-map", "0:a:0", "-f", "null", "-",
-    ], check=True, timeout=30)
-    print("Verified video and audio from a packaged watermark task")
+        "-map", "0:v:0", "-pix_fmt", "bgr24", "-f", "rawvideo", "pipe:1",
+        "-map", "0:a:0", "-f", "null", "-",
+    ], timeout=30)
+    result = np.frombuffer(raw, np.uint8).reshape(frames.shape)
+    letters = cv2.absdiff(frames[4], clean).max(axis=2) > 70
+    if cv2.absdiff(result[4], clean)[letters].mean() > 40:
+        raise RuntimeError("Packaged inpainting left visible lettering on the test background")
+    if cv2.absdiff(result[0], clean).mean() > 10 or cv2.absdiff(result[-1], clean).mean() > 10:
+        raise RuntimeError("Unexpected change on a subtitle-free frame")
+    print(f"Verified {meta['engine']} on 12 video frames, 8 with text, and a shorter audio track")
 
 
 def check_backend(binary: Path, work: Path):

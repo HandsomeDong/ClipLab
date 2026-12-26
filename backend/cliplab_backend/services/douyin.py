@@ -1,15 +1,12 @@
 from __future__ import annotations
 
-import json
 import re
 import subprocess
 import urllib.request
-from dataclasses import dataclass
 from pathlib import Path
 
-import httpx
-
 from cliplab_backend.schemas import MediaSource
+from cliplab_backend.services.media_web import MediaError, client_for, gallery, page_data, urls
 
 
 class DouyinVisibilityError(ValueError):
@@ -17,21 +14,11 @@ class DouyinVisibilityError(ValueError):
         super().__init__("抖音限制了这条作品的可见范围。请先在抖音中确认能否观看，或稍后重试。")
 
 
-@dataclass
-class DouyinVideo:
-    aweme_id: str
-    title: str
-    author: str
-    duration_ms: int
-    cover_url: str
-    play_url: str
-
-
 class DouyinResolver:
-    SHORT_URL_PATTERN = re.compile(r"https?://v\.douyin\.com/[^\s/\"<>\\^`{|}]+")
-    SHARE_URL_PATTERN = re.compile(r"https?://www\.iesdouyin\.com/share/video/(\d+)")
-    DETAIL_URL_PATTERN = re.compile(r"https?://www\.douyin\.com/(?:video|note|slides)/(\d+)")
-    ROUTER_DATA_PATTERN = re.compile(r"window\._ROUTER_DATA\s*=\s*(\{.+?\})\s*</script>", re.DOTALL)
+    SHORT_URL_PATTERN = re.compile(r"https?://v\.douyin\.com/[^/\s]+", re.I)
+    DETAIL_URL_PATTERN = re.compile(
+        r"https?://(?:www\.|m\.)?(?:ies)?douyin\.com/(?:share/)?(video|note|slides)/(\d+)", re.I
+    )
     MOBILE_HEADERS = {
         "User-Agent": (
             "Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) "
@@ -41,85 +28,73 @@ class DouyinResolver:
     }
 
     def __init__(self) -> None:
-        self.client = httpx.Client(timeout=30.0, follow_redirects=True)
+        self.client = client_for("douyin", "")
 
     def close(self) -> None:
         self.client.close()
 
     def resolve_video(self, url: str, cookie: str = "") -> MediaSource | None:
-        aweme_id = self._extract_aweme_id(url)
-        if not aweme_id:
-            return None
-
-        video = self._fetch_share_page_video(aweme_id, cookie)
-        if not video:
-            return None
-
-        return MediaSource(
-            platform="douyin",
-            shareUrl=url,
-            resolvedId=video.aweme_id,
-            title=video.title or f"抖音视频_{video.aweme_id}",
-            author=video.author or "Unknown",
-            duration=video.duration_ms / 1000,
-            coverUrl=video.cover_url,
-            downloadUrl=video.play_url,
-        )
-
-    def _extract_aweme_id(self, url: str) -> str | None:
-        for pattern in (self.SHARE_URL_PATTERN, self.DETAIL_URL_PATTERN):
-            match = pattern.search(url)
+        match = self.DETAIL_URL_PATTERN.match(url)
+        if self.SHORT_URL_PATTERN.match(url):
+            if cookie:
+                with client_for("douyin", cookie) as client:
+                    response = client.get(url, headers=self.MOBILE_HEADERS)
+            else:
+                response = self.client.get(url, headers=self.MOBILE_HEADERS)
+            response.raise_for_status()
+            for page in [response, *reversed(response.history)]:
+                match = self.DETAIL_URL_PATTERN.match(str(page.url))
+                if match:
+                    break
             if match:
-                return match.group(1)
+                media = self.parse_post(response.text, url, match[2])
+                if media:
+                    return media
+        if not match:
+            return None
 
-        if self.SHORT_URL_PATTERN.search(url):
-            response = self.client.get(url, headers={"User-Agent": self.MOBILE_HEADERS["User-Agent"]})
-            for response_url in [*(str(item.url) for item in response.history), str(response.url)]:
-                for pattern in (self.SHARE_URL_PATTERN, self.DETAIL_URL_PATTERN):
-                    match = pattern.search(response_url)
-                    if match:
-                        return match.group(1)
-        return None
-
-    def _fetch_share_page_video(self, aweme_id: str, cookie: str = "") -> DouyinVideo | None:
+        kind = "video" if match[1].lower() == "video" else "note"
+        aweme_id = match[2]
         request = urllib.request.Request(
-            f"https://www.iesdouyin.com/share/video/{aweme_id}/",
-            headers=self.MOBILE_HEADERS,
+            f"https://www.iesdouyin.com/share/{kind}/{aweme_id}/", headers=self.MOBILE_HEADERS,
         )
         if cookie:
             request.add_unredirected_header("Cookie", cookie)
         with urllib.request.urlopen(request, timeout=20) as response:
             html = response.read().decode("utf-8", errors="ignore")
+        return self.parse_post(html, url, aweme_id)
 
-        match = self.ROUTER_DATA_PATTERN.search(html)
-        if not match:
+    def parse_post(self, html: str, url: str, aweme_id: str) -> MediaSource | None:
+        loaders = page_data(html, "_ROUTER_DATA").get("loaderData") or {}
+        result = next((data["videoInfoRes"] for data in loaders.values()
+                       if isinstance(data, dict) and data.get("videoInfoRes")), {})
+        if any(f.get("filter_reason") == "status_audit_self_see" for f in result.get("filter_list") or []
+               if isinstance(f, dict)):
+            raise DouyinVisibilityError()
+        item = next((i for i in result.get("item_list") or [] if str(i.get("aweme_id", aweme_id)) == aweme_id), None)
+        if not item:
             return None
 
-        loader_data = json.loads(match.group(1)).get("loaderData", {})
-        page_data = loader_data.get("video_(id)/page", {})
-        result = page_data.get("videoInfoRes") or {}
-        items = result.get("item_list") or []
-        if not items:
-            for item in result.get("filter_list") or []:
-                if isinstance(item, dict) and item.get("filter_reason") == "status_audit_self_see":
-                    raise DouyinVisibilityError()
-            return None
-
-        item = items[0]
-        author = item.get("author") or {}
         video = item.get("video") or {}
-        cover = video.get("cover") or {}
         play_addr = video.get("play_addr") or {}
-        uri = play_addr.get("uri", "")
-        play_url = self._build_no_watermark_url(play_addr, uri)
-
-        return DouyinVideo(
-            aweme_id=item.get("aweme_id", aweme_id),
-            title=item.get("desc", ""),
-            author=author.get("nickname", ""),
-            duration_ms=int(video.get("duration", 0) or 0),
-            cover_url=(cover.get("url_list") or [""])[0],
-            play_url=play_url,
+        images = item.get("images") or (item.get("image_post_info") or {}).get("images")
+        details = dict(
+            platform="douyin", shareUrl=url, resolvedId=aweme_id,
+            title=item.get("desc") or f"抖音作品_{aweme_id}",
+            author=(item.get("author") or {}).get("nickname") or "Unknown",
+            duration=(video.get("duration") or 0) / 1000,
+        )
+        if images:
+            pictures = [urls(pic.get("url_list"), pic.get("display_image"), pic.get("download_url_list"))
+                        for pic in images]
+            # An image post can carry an audio-only play_addr. It is not an MP4 video.
+            audio = urls(play_addr.get("uri"), (item.get("music") or {}).get("play_url"), play_addr)
+            return gallery(**details, pictures=pictures, audio=audio)
+        if item.get("aweme_type") in (68, 150) or "note_(id)/page" in loaders:
+            raise MediaError("抖音图文未返回图片列表，请确认作品可见后重试。")
+        return MediaSource(
+            **details, coverUrl=(urls(video.get("cover")) or [None])[0],
+            downloadUrl=self._build_no_watermark_url(play_addr, play_addr.get("uri", "")),
         )
 
     @staticmethod

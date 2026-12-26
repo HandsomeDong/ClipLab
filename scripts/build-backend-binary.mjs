@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { existsSync, mkdirSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { spawnSync } from "node:child_process";
@@ -63,6 +63,21 @@ if (existsSync(binaryPath) && !dryRun) {
   rmSync(binaryPath, { force: true });
 }
 
+const sttnOptions = [];
+if (isWindows) {
+  // Keep the converter out of the installed application. It verifies both
+  // the upstream checkpoint and the generated DirectML graph.
+  run("uv", [
+    "run", "--no-project", "--python", "3.12", "--with", "onnx==1.24.0",
+    "--with", "numpy==2.3.5", "scripts/prepare-sttn.py"
+  ]);
+  sttnOptions.push(
+    "--add-data", path.join(backendRoot, "build", "sttn", "sttn.onnx") + ":models",
+    "--add-data", path.join(projectRoot, "scripts", "licenses") + ":licenses",
+    "--collect-data", "onnxruntime", "--collect-binaries", "onnxruntime"
+  );
+}
+
 const pyInstallerArgs = [
   "run",
   "--project",
@@ -96,6 +111,7 @@ const pyInstallerArgs = [
   "uvicorn.lifespan.on",
   "--collect-all",
   "imageio_ffmpeg",
+  ...sttnOptions,
   entryFile
 ];
 
@@ -104,6 +120,23 @@ run("uv", pyInstallerArgs);
 if (!dryRun && !existsSync(binaryPath)) {
   console.error(`Expected backend binary was not generated: ${binaryPath}`);
   process.exit(1);
+}
+
+if (isWindows && !dryRun) {
+  // PyInstaller can collect OpenBLAS twice. Keep the top-level DLL which
+  // the Windows loader can find, only if both files are byte-for-byte equal.
+  const root = path.join(distDir, binaryName, "_internal");
+  const libs = path.join(root, "numpy.libs");
+  if (existsSync(libs)) {
+    for (const name of readdirSync(libs)) {
+      if (!/^libscipy_openblas64_[\w-]+\.dll$/i.test(name)) continue;
+      const duplicate = path.join(libs, name);
+      const primary = path.join(root, name);
+      if (existsSync(primary) && readFileSync(primary).equals(readFileSync(duplicate))) {
+        rmSync(duplicate);
+      }
+    }
+  }
 }
 
 if (!dryRun) {

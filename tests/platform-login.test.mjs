@@ -3,6 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSy
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { firstShareLink, sites } from "../dist-electron/src/shared/platforms.js";
 import { assertPlatform, isLoginPage, loginCookies, LoginStore } from "../dist-electron/electron/platform-login.js";
 import { localBackend, submitDownloads } from "../dist-electron/electron/downloads.js";
 
@@ -101,7 +102,7 @@ test("saved sessions survive restarts, expose only state, and leave manual input
   store.save("douyin", loginCookies("douyin", [douyin]));
   store.save("kuaishou", loginCookies("kuaishou", [kuaishou]));
   const reopened = new LoginStore(dir, encryption);
-  assert.deepEqual(reopened.states(), { douyin: "saved", kuaishou: "saved" });
+  assert.deepEqual(reopened.states(), { douyin: "saved", kuaishou: "saved", xiaohongshu: "manual", bilibili: "manual", tiktok: "manual" });
   assert.deepEqual(readdirSync(dir).sort(), ["douyin.bin", "kuaishou.bin"]);
   assert(!readFileSync(path.join(dir, "douyin.bin")).includes(douyin.value));
   assert.equal(reopened.forDownload("douyin", "manual"), "sessionid=test-only");
@@ -177,4 +178,75 @@ test("credentials stay on loopback and invalid manual values do not reach the ne
   store.save("douyin", [douyin]);
   await assert.rejects(submit("http://example.org/", ""), /本机后端/);
   assert.equal(fetch.mock.callCount(), 0);
+});
+
+test("share links, official login sites and short links are handled separately", () => {
+  for (const id of Object.keys(sites)) {
+    assertPlatform(id);
+    assert.ok(isLoginPage(id, sites[id].url));
+  }
+  for (const id of ["toString", "__proto__", "constructor", "../tiktok", "xhs", null]) {
+    assert.throws(() => assertPlatform(id));
+  }
+  assert.equal(firstShareLink("笔记 https\\://xhslink.com/o/abc。")?.platform, "xiaohongshu");
+  assert.equal(firstShareLink("https://m.bilibili.com/video/BVabc?p=2")?.platform, "bilibili");
+  assert.equal(firstShareLink("https://vt.tiktok.com/example/")?.platform, "tiktok");
+  assert.equal(firstShareLink("https://b23.tv/demo https://xhslink.com/demo")?.platform, "bilibili");
+  for (const url of ["https://www.tiktok.com.evil.invalid/", "https://user@b23.tv/",
+    "https://xhslink.com:8080/o/demo", "https://invalid.example/?next=https://www.bilibili.com/"]) {
+    assert.equal(firstShareLink(url), null);
+  }
+  assert.equal(isLoginPage("xiaohongshu", "https://xhslink.com/"), false);
+  assert.equal(isLoginPage("bilibili", "https://b23.tv/"), false);
+  assert.equal(isLoginPage("tiktok", "https://douyin.com/"), false);
+});
+
+test("new login profiles reject visitor IDs, expired entries and lookalike domains", t => {
+  const { store } = fixture(t);
+  for (const [platform, name, visitor] of [
+    ["xiaohongshu", "web_session", "a1"],
+    ["bilibili", "SESSDATA", "DedeUserID"],
+    ["tiktok", "sessionid", "ttwid"]
+  ]) {
+    const account = { domain: "." + sites[platform].domain, path: "/", name, value: "fake-" + platform };
+    for (const patch of [{ name: visitor }, { value: "deleted" }, { expirationDate: 1 },
+      { path: "/login" }, { domain: account.domain + ".invalid" }, { hostOnly: true }]) {
+      assert.equal(loginCookies(platform, [{ ...account, ...patch }]), null);
+    }
+    const entries = loginCookies(platform, [account, douyin, kuaishou]);
+    assert.deepEqual(entries?.map(entry => entry.name), [name]);
+    store.save(platform, entries);
+    assert.equal(store.states()[platform], "saved");
+    assert.equal(store.forDownload(platform, "manual"), name + "=fake-" + platform);
+    store.remove(platform);
+    assert.equal(store.forDownload(platform, "manual"), "manual");
+  }
+  assert.equal(loginCookies("douyin", [{...douyin, domain: ".tiktok.com"}]), null);
+  assert.equal(loginCookies("tiktok", [douyin]), null);
+  assert.equal(loginCookies("bilibili", [{...douyin, domain: "passport.bilibili.com", name: "SESSDATA"}]), null);
+});
+
+test("new platforms use only their own login and refuse external backends", async t => {
+  const { store } = fixture(t);
+  const config = {
+    backendUrl: "http://localhost:8765", douyinCookie: "test=d", kuaishouCookie: "test=k",
+    bilibiliCookie: "test=b", xiaohongshuCookie: "test=x", tiktokCookie: "test=t"
+  };
+  const submitted = [];
+  t.mock.method(globalThis, "fetch", async (_endpoint, options) => {
+    submitted.push(JSON.parse(options.body));
+    return Response.json({ tasks: [], failed: [] });
+  });
+  const send = (shareUrls, endpoint = config.backendUrl) =>
+    submitDownloads({ shareUrls, outputDirectory: "sample" }, { ...config, backendUrl: endpoint }, store);
+  await send(["https://xhslink.com/o/sample", "https://b23.tv/example"]);
+  const first = submitted[0];
+  assert.equal(first.xiaohongshuCookie, "test=x");
+  assert.equal(first.bilibiliCookie, "test=b");
+  assert.equal(first.tiktokCookie + first.kuaishouCookie + first.douyinCookie, "");
+  await send(["https://vm.tiktok.com/example/ https://b23.tv/example"]);
+  assert.equal(submitted[1].tiktokCookie, "test=t");
+  assert.equal(submitted[1].bilibiliCookie, "");
+  await assert.rejects(send(["https://www.xiaohongshu.com/explore/demo"], "https://remote.invalid"), /本机/);
+  assert.equal(submitted.length, 2);
 });

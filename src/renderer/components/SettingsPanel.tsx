@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import {
-  Box, Check, CircleAlert, Download, Eye, EyeOff, Folder, KeyRound, LoaderCircle, Music2,
-  QrCode, RefreshCw, Save, ShieldCheck, Smartphone, Video
+  Box, Check, CircleAlert, Download, Eye, EyeOff, Folder, KeyRound, LoaderCircle,
+  QrCode, RefreshCw, Save, ShieldCheck, Smartphone
 } from "lucide-react";
 import type { AppConfig, LoginPlatform, LoginStates, ModelPackage, ServerInfo } from "../../shared/types";
 
-type CookieKey = "douyinCookie" | "kuaishouCookie";
+import { cookieKey, platforms as ids, sites, type CookieKey } from "../../shared/platforms";
+import { PlatformIcon } from "./PlatformIcon";
 
 interface SettingsProps {
   config: AppConfig;
@@ -23,15 +24,13 @@ interface SettingsProps {
   onNotice: (message: string) => void;
 }
 
-const platforms = [
-  { id: "douyin", key: "douyinCookie", label: "抖音", icon: Music2 },
-  { id: "kuaishou", key: "kuaishouCookie", label: "快手", icon: Video }
-] as const;
+const platforms = ids.map(id => ({ id, key: cookieKey(id), label: sites[id].name }));
 
 function PlatformLogins({ config, onCookieChange, onSave, onNotice }:
   Pick<SettingsProps, "config" | "onCookieChange" | "onSave" | "onNotice">) {
   const [states, setStates] = useState<LoginStates | null>(null);
   const [busy, setBusy] = useState<LoginPlatform | null>(null);
+  const [expanded, setExpanded] = useState<LoginPlatform | null>(null);
   const [visible, setVisible] = useState<LoginPlatform | null>(null);
   const [removing, setRemoving] = useState<typeof platforms[number] | null>(null);
   const confirm = useRef<HTMLDialogElement>(null);
@@ -73,9 +72,9 @@ function PlatformLogins({ config, onCookieChange, onSave, onNotice }:
   return (
     <section className="panel settings-panel login-panel">
       <h3><KeyRound />平台登录</h3>
-      <p>扫码后自动填写，登录信息在本机加密保存。手填 Cookie 会自动以明文保存到本机。</p>
+      <p>扫码后仅在本机加密保存。手填 Cookie 自动保存为本机明文。</p>
       {platforms.map(platform => {
-        const { id, label, icon: Icon, key } = platform;
+        const { id, label, key } = platform;
         const value = config[key] || "";
         const state = states?.[id] ?? "manual";
         const manual = state === "manual";
@@ -84,12 +83,17 @@ function PlatformLogins({ config, onCookieChange, onSave, onNotice }:
         return (
           <section className="cookie-field" key={id} aria-label={label + "登录设置"}>
             <div className="section-header">
-              <h4><span className={`platform-icon ${id}`}><Icon size={16} /></span>{label}
+              <h4><PlatformIcon id={id} />{label}
                 {state === "saved" ? <small className="login-chip"><Check size={13} />已自动填写</small>
                   : manual && value.trim() ? <small className="login-chip manual">已手填</small> : null}
               </h4>
               <div className="actions">
-                {manual && <button type="button" className="icon-button" disabled={!value || !!busy}
+                {manual && <button type="button" className="text-button" disabled={!!busy} aria-expanded={expanded === id}
+                  aria-controls={"cookie-" + id} onClick={() => {
+                    setVisible(null);
+                    setExpanded(expanded === id ? null : id);
+                  }}>{expanded === id ? "收起" : "手填 Cookie"}</button>}
+                {manual && expanded === id && <button type="button" className="icon-button" disabled={!value || !!busy}
                   aria-label={`${show ? "隐藏" : "显示"}${label} Cookie`} aria-pressed={show}
                   onClick={() => setVisible(show ? null : id)}>
                   {show ? <EyeOff size={16} /> : <Eye size={16} />}
@@ -102,7 +106,7 @@ function PlatformLogins({ config, onCookieChange, onSave, onNotice }:
               </div>
             </div>
             {manual ? (
-              <textarea id={`cookie-${label}`} aria-label={label + " Cookie"} rows={2} value={value} disabled={!!busy}
+              <textarea hidden={expanded !== id} id={`cookie-${id}`} aria-label={label + " Cookie"} rows={2} value={value} disabled={!!busy}
                 onChange={event => onCookieChange(key, event.target.value)} className={show ? "" : "masked"}
                 spellCheck={false} autoComplete="off" placeholder={`手动粘贴${label} Cookie（可选）`} />
             ) : (
@@ -119,7 +123,7 @@ function PlatformLogins({ config, onCookieChange, onSave, onNotice }:
           </section>
         );
       })}
-      {(!states || states.douyin === "manual" || states.kuaishou === "manual") && (
+      {(!states || ids.some(id => states[id] === "manual")) && (
         <button className="primary-button" disabled={!!busy} onClick={onSave} type="button"><Save />保存下载设置</button>
       )}
       <dialog ref={confirm} aria-labelledby="remove-login-title">
@@ -209,12 +213,14 @@ export function SettingsPanel({
             return (
               <article key={model.id} className="model-card">
                 <div className="section-header">
-                  <h4>{model.id}</h4>
-                  <small>{(model.size / 1024 / 1024).toFixed(1)} MB</small>
+                  <h4>{model.id === "sttn_auto" ? "STTN · AI 去字幕" :
+                    model.id === "opencv_motion" ? "内置画面修复" : model.id}</h4>
+                  {model.size > 0 && <small>{(model.size / 1024 / 1024).toFixed(1)} MiB</small>}
                 </div>
                 <p>{model.description}</p>
                 <div className="section-header">
-                  {model.installed ? <span className="ready"><Check size={16} />已就绪</span> : (
+                  {model.installed ? <span className="ready"><Check size={16} />已就绪</span> :
+                    !model.canDownload ? <small>当前环境不可用</small> : (
                     <>
                       <small>{busy ? "下载中" : modelStates[model.downloadStatus]}</small>
                       <button className="secondary-button small" disabled={busy} onClick={() => download(model.id)} type="button">

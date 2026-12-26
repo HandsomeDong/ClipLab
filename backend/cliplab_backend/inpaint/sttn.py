@@ -26,6 +26,7 @@ class STTNInpaintRuntime:
         self.model_path = model_path
         self.torch = self._import_torch()
         self.device = self._select_device()
+        self.engine = "sttn_" + self.device.type
         self.model = self._build_model()
         self._load_weights()
         self.model.eval()
@@ -188,7 +189,7 @@ class STTNInpaintRuntime:
             raise STTNInpaintError(
                 f"未找到 STTN 模型文件：{self.model_path}。请先配置并下载 CLIPLAB_STTN_AUTO_MODEL_URL 对应权重。"
             )
-        checkpoint = torch.load(self.model_path, map_location="cpu")
+        checkpoint = torch.load(self.model_path, map_location="cpu", weights_only=True)
         state_dict = checkpoint.get("netG", checkpoint)
         self.model.load_state_dict(state_dict, strict=True)
 
@@ -241,19 +242,7 @@ class STTNInpaintRuntime:
                         ).astype(np.uint8)
         return [frame if frame is not None else scaled_frames[idx] for idx, frame in enumerate(comp_frames)]
 
-    def inpaint(self, crops: list[np.ndarray], local_mask: np.ndarray) -> list[np.ndarray]:
-        if not crops:
-            return []
-        scaled_frames = [
-            cv2.resize(frame, (self.config.model_input_width, self.config.model_input_height)) for frame in crops
-        ]
-        completed = self._infer_scaled(scaled_frames)
-        binary_mask = (local_mask > 0).astype(np.float32)[:, :, None]
-        result: list[np.ndarray] = []
-        for crop, completed_frame in zip(crops, completed):
-            resized = cv2.resize(completed_frame, (crop.shape[1], crop.shape[0]))
-            resized = cv2.cvtColor(resized.astype(np.uint8), cv2.COLOR_RGB2BGR).astype(np.float32)
-            original = crop.astype(np.float32)
-            blended = resized * binary_mask + original * (1.0 - binary_mask)
-            result.append(np.clip(blended, 0, 255).astype(np.uint8))
-        return result
+    def predict(self, frames: np.ndarray) -> np.ndarray:
+        # Shared RGB strip interface for optional developer-supplied weights.
+        scaled = [cv2.cvtColor(frame, cv2.COLOR_RGB2BGR) for frame in frames]
+        return np.stack(self._infer_scaled(scaled))

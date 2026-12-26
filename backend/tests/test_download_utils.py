@@ -6,26 +6,26 @@ from cliplab_backend.services.resolver import extract_share_url
 
 def test_extract_share_url_from_douyin_share_text():
     text = (
-        "8.28 复制打开抖音，看看【七里翔的作品】三幻神 # 燃 # 帅 # 萌 # 剪映  "
-        "https://v.douyin.com/LiTfOh80l2A/ Kjc:/ 01/04 h@b.AG"
+        "8.28 复制打开抖音，看看【示例作者的作品】三幻神 # 燃 # 帅 # 萌 # 剪映  "
+        "https://v.douyin.com/exampleD1/ Kjc:/ 01/04 h@b.AG"
     )
 
-    assert extract_share_url(text) == "https://v.douyin.com/LiTfOh80l2A/"
+    assert extract_share_url(text) == "https://v.douyin.com/exampleD1/"
 
 
 def test_extract_share_url_from_kuaishou_share_text():
     text = (
-        'https://v.kuaishou.com/KvGL1atJ 神降 "圆头耄耋 "整活 "抽象 "壁纸 '
+        'https://v.kuaishou.com/exampleK1 神降 "圆头耄耋 "整活 "抽象 "壁纸 '
         "该作品在快手被播放过4.8万次，点击链接，打开【快手】直接观看！"
     )
 
-    assert extract_share_url(text) == "https://v.kuaishou.com/KvGL1atJ"
+    assert extract_share_url(text) == "https://v.kuaishou.com/exampleK1"
 
 
 def test_extract_urls_trims_trailing_punctuation():
-    text = "看这个链接：https://v.kuaishou.com/KvGL1atJ！！！"
+    text = "看这个链接：https://v.kuaishou.com/exampleK1！！！"
 
-    assert extract_urls(text) == ["https://v.kuaishou.com/KvGL1atJ"]
+    assert extract_urls(text) == ["https://v.kuaishou.com/exampleK1"]
 
 
 def test_sanitize_title_keeps_short_chinese_title():

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 import contextlib
 from dataclasses import dataclass
 from datetime import timezone
@@ -10,13 +11,13 @@ from cliplab_backend.schemas import (
     CreateDownloadTaskRequest,
     CreateWatermarkTaskRequest,
     LogRecord,
-    MediaSource,
     TaskRecord,
     TaskType,
 )
 from cliplab_backend.services.events import EventBus
 from cliplab_backend.services.model_manager import ModelManager
 from cliplab_backend.services.resolver import ResolverService
+from cliplab_backend.services.media_web import detect_platform, display_link, extract_share_url
 from cliplab_backend.services.watermark import WatermarkProcessResult, WatermarkService
 from cliplab_backend.storage.db import LogRepository, TaskRepository, utcnow
 
@@ -60,11 +61,15 @@ class TaskManager:
                 await self.worker_task
 
     async def create_download_task(self, payload: CreateDownloadTaskRequest) -> TaskRecord:
+        platform = detect_platform(extract_share_url(payload.shareUrl) or "")
+        payload.retain_only(platform)
         task = self._new_task(
             "download",
-            payload.shareUrl,
+            display_link(payload.shareUrl),
             {
                 "outputDirectory": payload.outputDirectory,
+                "platform": platform,
+                "hasLogin": bool(payload.cookie_for(platform)),
                 "hasDouyinCookie": bool(payload.douyinCookie),
                 "hasKuaishouCookie": bool(payload.kuaishouCookie),
             },
@@ -79,6 +84,7 @@ class TaskManager:
             {
                 "outputDirectory": payload.outputDirectory,
                 "algorithm": payload.algorithm,
+                "maskMode": payload.maskMode,
                 "region": payload.region.model_dump(),
             },
         )
@@ -102,28 +108,29 @@ class TaskManager:
             await self._log("info", "task", f"任务开始执行：{task.input}", task.id, task.metadata)
             try:
                 if item.task_type == "download":
-                    await self._log("info", "task", f"开始解析链接：{item.payload.shareUrl}", task.id, {})
                     assert isinstance(item.payload, CreateDownloadTaskRequest)
-                    media = self.resolver.resolve(
-                        item.payload.shareUrl,
-                        item.payload.douyinCookie,
-                        item.payload.kuaishouCookie,
+                    await self._log("info", "task", f"开始解析链接：{task.input}", task.id, {})
+                    media = await asyncio.to_thread(self.resolver.resolve, item.payload.shareUrl, cookies=item.payload)
+                    info = {**task.metadata, "mediaType": media.mediaType, "mediaTitle": media.title,
+                            "imageCount": len(media.imageUrls)}
+                    task = await self._update_task(task, progress=10, metadata=info)
+                    description = f"图文（{len(media.imageUrls)} 张）" if media.mediaType == "gallery" else "视频"
+                    await self._log("info", "task", f"开始下载{description}：{media.title}", task.id, {})
+                    result = await asyncio.to_thread(
+                        self.resolver.download_result, media, item.payload.outputDirectory,
+                        lambda value: self._progress(item.task_id, value), item.payload,
                     )
-                    await self._log("info", "task", f"解析成功：{media.title}（{media.platform}）", task.id, {})
-                    self._progress(task.id, 10)
-                    await self._log("info", "task", "开始下载视频...", task.id, {})
-                    result_path = await asyncio.to_thread(
-                        self._run_download,
-                        item.task_id,
-                        media,
-                        item.payload.outputDirectory,
-                        item.payload.douyinCookie,
-                        item.payload.kuaishouCookie,
-                    )
-                    await self._log("info", "task", f"下载完成：{result_path}", task.id, {})
+                    result_path = result.path
+                    info = {**info, "audioSaved": result.audio_saved, "audioMerged": result.audio_merged}
+                    if result.warning:
+                        info["warnings"] = [result.warning]
+                        await self._log("warning", "task", result.warning, task.id, {})
+                    task = await self._update_task(task, status="succeeded", progress=100,
+                                                   outputPath=result_path, metadata=info)
                 else:
                     await self._log("info", "task", "开始去水印处理...", task.id, {})
                     self._progress(task.id, 10)
+                    started = time.monotonic()
                     watermark_result = await asyncio.to_thread(
                         self._run_watermark,
                         item.task_id,
@@ -133,6 +140,11 @@ class TaskManager:
                     next_metadata = {
                         **task.metadata,
                         "audioMerged": watermark_result.audio_merged,
+                        "engine": watermark_result.engine,
+                        "encoder": watermark_result.encoder,
+                        "totalFrames": watermark_result.total_frames,
+                        "repairedFrames": watermark_result.repaired_frames,
+                        "elapsedSeconds": round(time.monotonic() - started, 2),
                     }
                     if watermark_result.warning_message:
                         next_metadata["warnings"] = [watermark_result.warning_message]
@@ -151,9 +163,6 @@ class TaskManager:
                         outputPath=result_path,
                         metadata=next_metadata,
                     )
-                    await self._log("info", "task", f"任务执行成功：{result_path}", task.id, {"outputPath": result_path})
-                    continue
-                task = await self._update_task(task, status="succeeded", progress=100, outputPath=result_path)
                 await self._log("info", "task", f"任务执行成功：{result_path}", task.id, {"outputPath": result_path})
             except Exception as error:
                 await self._log("error", "task", f"任务执行失败：{type(error).__name__}: {error}", task.id, {"error": str(error)})
@@ -166,26 +175,9 @@ class TaskManager:
                 )
             finally:
                 if isinstance(item.payload, CreateDownloadTaskRequest):
-                    item.payload.douyinCookie = item.payload.kuaishouCookie = ""
+                    item.payload.retain_only()
+                    item.payload.shareUrl = task.input
                 self.queue.task_done()
-
-    def _run_download(
-        self,
-        task_id: str,
-        media: MediaSource,
-        output_dir: str,
-        douyin_cookie: str = "",
-        kuaishou_cookie: str = "",
-    ) -> str:
-        self._progress(task_id, 10)
-        output_path = self.resolver.download(
-            media,
-            output_dir,
-            lambda value: self._progress(task_id, value),
-            douyin_cookie,
-            kuaishou_cookie,
-        )
-        return output_path
 
     def _run_watermark(
         self, task_id: str, payload: CreateDownloadTaskRequest | CreateWatermarkTaskRequest
@@ -197,6 +189,7 @@ class TaskManager:
             output_directory=payload.outputDirectory,
             region=payload.region,
             algorithm=payload.algorithm,
+            mask_mode=payload.maskMode,
             progress_callback=lambda value: self._progress(task_id, value),
         )
 

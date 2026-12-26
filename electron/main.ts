@@ -1,3 +1,4 @@
+import { cookieKey, emptyCookies, platforms } from "../src/shared/platforms.js";
 import { lanAddress, setLan } from "./lan.js";
 import { localBackend, submitDownloads } from "./downloads.js";
 import { openLogin } from "./login-window.js";
@@ -204,8 +205,7 @@ function readAppConfig(): AppConfig {
   const defaults: AppConfig = {
     downloadOutputDirectory: path.join(app.getPath("videos"), "ClipLab"),
     backendUrl: process.env.CLIPLAB_BACKEND_URL || DEFAULT_BACKEND_URL,
-    douyinCookie: "",
-    kuaishouCookie: ""
+    ...emptyCookies
   };
 
   if (!existsSync(configFile)) {
@@ -222,8 +222,10 @@ function readAppConfig(): AppConfig {
       downloadOutputDirectory: raw.downloadOutputDirectory || legacyOutputDirectory || defaults.downloadOutputDirectory,
       backendUrl: raw.backendUrl || defaults.backendUrl,
       lanEnabled: raw.lanEnabled === true,
-      douyinCookie: raw.douyinCookie || "",
-      kuaishouCookie: raw.kuaishouCookie || ""
+      ...Object.fromEntries(platforms.map(id => {
+        const key = cookieKey(id);
+        return [key, typeof raw[key] === "string" ? raw[key] : ""];
+      }))
     };
   } catch {
     return defaults;
@@ -592,7 +594,8 @@ async function startDesktop() {
   ipcMain.handle("backend:start-state:get", () => backendStartupState);
   ipcMain.handle("config:set", async (event, patch: Partial<AppConfig>) => {
     desktopSender(event);
-    if (Object.keys(patch).some(key => !["lanEnabled", "downloadOutputDirectory", "douyinCookie", "kuaishouCookie"].includes(key))) {
+    if (Object.keys(patch).some(key => !["lanEnabled", "downloadOutputDirectory", ...Object.keys(emptyCookies)].includes(key) ||
+      (key in emptyCookies && typeof patch[key as keyof AppConfig] !== "string"))) {
       throw new Error("无法更新此配置。");
     }
     if (patch.lanEnabled !== undefined && isManagedBackendMode()) {

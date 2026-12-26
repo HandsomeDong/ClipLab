@@ -4,8 +4,8 @@ import { version } from "../../../package.json";
 import type { BackendStartupState } from "../../shared/types";
 
 export const pages = {
-  download: { label: "链接下载", icon: Download, description: "粘贴分享文案或视频链接，批量保存到本地。" },
-  watermark: { label: "去水印", icon: Eraser, description: "选择本地视频，在画面上拖动框选需要处理的区域。" },
+  download: { label: "链接下载", icon: Download, description: "粘贴分享文案或链接，批量保存视频和图文。" },
+  watermark: { label: "去水印", icon: Eraser, description: "去除视频字幕或水印，修复后另存为新文件。" },
   tasks: { label: "任务列表", icon: ListChecks, description: "跟踪下载和去水印进度，查看桌面端与手机提交的记录。" },
   settings: { label: "设置", icon: Settings, description: "管理平台登录、下载目录、局域网访问和修复模型。" }
 };

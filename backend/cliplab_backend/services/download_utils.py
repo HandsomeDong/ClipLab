@@ -21,7 +21,11 @@ def normalize_extracted_url(url: str) -> str:
 
 def sanitize_title(title: str) -> str:
     cleaned = _INVALID_FILENAME_CHARS.sub(" ", title or "")
-    cleaned = _EXTRA_SPACES.sub(" ", cleaned).strip()
+    cleaned = re.sub(r"[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]", " ", cleaned)
+    cleaned = _EXTRA_SPACES.sub(" ", cleaned).strip(" .-_#")
+    cleaned = cleaned.encode("utf-8", errors="ignore")[:180].decode("utf-8", errors="ignore")
+    if re.match(r"^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³]) *(?:\.|$)", cleaned, re.I):
+        cleaned = "作品 " + cleaned
     if not cleaned:
         return ""
 
@@ -41,19 +45,19 @@ def sanitize_title(title: str) -> str:
 
 
 def build_output_path(output_dir: str, title: str, fallback_stem: str) -> Path:
-    stem = sanitize_title(title) or fallback_stem
+    stem = sanitize_title(title) or sanitize_title(fallback_stem) or "作品"
     return build_unique_mp4_path(Path(output_dir), stem)
 
 
 def build_unique_mp4_path(base_dir: Path, stem: str) -> Path:
-    base_dir.mkdir(parents=True, exist_ok=True)
-    output = base_dir / f"{stem}.mp4"
-    if not output.exists():
-        return output
+    return unique_path(base_dir, stem, ".mp4")
 
+
+def unique_path(base_dir: Path, stem: str, suffix: str = "") -> Path:
+    base_dir.mkdir(parents=True, exist_ok=True)
+    output = base_dir / f"{stem}{suffix}"
     index = 2
-    while True:
-        candidate = base_dir / f"{stem} ({index}).mp4"
-        if not candidate.exists():
-            return candidate
+    while output.exists() or output.is_symlink():
+        output = base_dir / f"{stem} ({index}){suffix}"
         index += 1
+    return output

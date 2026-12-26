@@ -97,6 +97,26 @@ export async function openLogin(parent: BrowserWindow, platform: LoginPlatform, 
       dialog.webContents.send("login:message", { text, host, error });
     };
     const instructions = "在官网点「登录」并扫码，按提示完成验证。登录信息会自动加密保存在本机。";
+    async function confirmXiaohongshu() {
+      // A guest can also have a web_session. The site sometimes removes
+      // its hydration state after rendering, so also check the signed-in UI.
+      const loggedIn = await page.executeJavaScript(`(() => {
+        const user = window.__INITIAL_STATE__?.user;
+        return user?.loggedIn === true || user?.userInfo?.guest === false ||
+          !!document.querySelector('.side-bar .user a[href^="/user/profile/"], .side-bar a.user[href^="/user/profile/"]');
+      })()`).catch(() => false);
+      if (loggedIn === true || done) return loggedIn === true;
+      // Ask the official site for a fresh login flag within the same ephemeral session.
+      // A user might still be on /login when the cookie change event fires.
+      try {
+        const response = await isolated.fetch("https://www.xiaohongshu.com/explore", {
+          redirect: "error", credentials: "include", cache: "no-store", signal: AbortSignal.timeout(6500)
+        });
+        return response.ok && /"loggedIn"\s*:\s*true\b/.test(await response.text());
+      } catch {
+        return false;
+      }
+    }
     async function check(manual = false) {
       if (done) return;
       try {
@@ -104,9 +124,9 @@ export async function openLogin(parent: BrowserWindow, platform: LoginPlatform, 
           if (manual) message("请先等待官方页面加载完成。", true);
           return;
         }
-        const cookies = await isolated.cookies.get({ url: site.url });
+        const cookies = await isolated.cookies.get({ url: "https://www." + site.domain + "/" });
         if (done || page.isDestroyed() || !isLoginPage(platform, page.getURL())) return;
-        const entries = loginCookies(platform, cookies);
+        let entries = loginCookies(platform, cookies);
         if (!entries) {
           if (manual) {
             message(platform === "kuaishou"
@@ -114,6 +134,17 @@ export async function openLogin(parent: BrowserWindow, platform: LoginPlatform, 
               : "尚未检测到登录状态，请在手机上确认或完成官网要求的验证。", true);
           }
           return;
+        }
+        if (platform === "xiaohongshu") {
+          const loggedIn = await confirmXiaohongshu();
+          if (done || page.isDestroyed() || !isLoginPage(platform, page.getURL())) return;
+          if (loggedIn !== true) {
+            if (manual) message("小红书尚未确认登录。若已出现头像，请刷新后再次检测。", true);
+            return;
+          }
+          const fresh = await isolated.cookies.get({ url: "https://www." + site.domain + "/" });
+          entries = loginCookies(platform, fresh);
+          if (!entries || done || page.isDestroyed() || !isLoginPage(platform, page.getURL())) return;
         }
         store.save(platform, entries);
         finish("saved");
@@ -151,6 +182,7 @@ export async function openLogin(parent: BrowserWindow, platform: LoginPlatform, 
     function cancelLogin() { finish("cancelled"); }
     page.on("did-navigate", () => message(instructions));
     page.on("did-finish-load", checkSoon);
+    page.on("did-navigate-in-page", checkSoon);
     page.on("did-fail-load", (_event, code, _description, _url, mainFrame) => {
       if (mainFrame && code !== -3) message("页面加载失败，请检查网络后刷新或改用手动填写。", true);
     });
@@ -170,7 +202,7 @@ export async function openLogin(parent: BrowserWindow, platform: LoginPlatform, 
       if (action === "refresh") loadSite();
       if (action === "check") void check(true);
     });
-    void dialog.loadFile(path.resolve(here, "../../dist/login.html"), { query: { platform } })
+    void dialog.loadFile(path.resolve(here, "../../dist/login.html"), { query: { platform, name: site.name } })
       .then(() => {
         if (done) return;
         dialog.show();

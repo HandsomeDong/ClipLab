@@ -1,3 +1,4 @@
+import { cookieKey, emptyCookies, platforms, type CookieKey } from "../shared/platforms";
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
 import {
   CircleAlert, Eraser, FileVideo, Folder, FolderOpen, Info, ListChecks, Pause, Play, Plus, RefreshCw,
@@ -17,14 +18,14 @@ import type {
   ModelPackage,
   ServerInfo,
   TaskRecord,
+  WatermarkMode,
   WatermarkRegion
 } from "../shared/types";
 
 const emptyConfig: AppConfig = {
   downloadOutputDirectory: "",
   backendUrl: "http://127.0.0.1:8765",
-  douyinCookie: "",
-  kuaishouCookie: ""
+  ...emptyCookies
 };
 
 const emptyBackendStartupState: BackendStartupState = {
@@ -103,6 +104,10 @@ export default function App() {
   const [serverInfo, setServerInfo] = useState<ServerInfo | null>(null);
   const [watermarkVideoPath, setWatermarkVideoPath] = useState("");
   const [watermarkOutputDirectory, setWatermarkOutputDirectory] = useState("");
+  const [chosenMode, setChosenMode] = useState<WatermarkMode | null>(null);
+  const [detectSubtitles, setDetectSubtitles] = useState(true);
+  const subtitlesAvailable = models.some(model => model.id === "sttn_auto" && model.installed && model.version !== "mvp-sttn-ready");
+  const mode = chosenMode ?? (subtitlesAvailable ? "subtitle" : "smart");
   const [region, setRegion] = useState<WatermarkRegion | null>(null);
   const [dragStart, setDragStart] = useState<{ x: number; y: number } | null>(null);
   const [draftRect, setDraftRect] = useState<WatermarkRegion | null>(null);
@@ -290,7 +295,7 @@ export default function App() {
     }
   };
 
-  const onCookieChange = (field: "douyinCookie" | "kuaishouCookie", value: string) => {
+  const onCookieChange = (field: CookieKey, value: string) => {
     setConfig((current) => ({ ...current, [field]: value }));
     void window.cliplab.setAppConfig({ [field]: value }).catch(() => {
       setNotice("Cookie 自动保存失败，请点击保存下载设置重试。");
@@ -315,10 +320,9 @@ export default function App() {
 
   const onSaveConfig = async () => {
     try {
-      const saved = await window.cliplab.setAppConfig({
-        douyinCookie: config.douyinCookie,
-        kuaishouCookie: config.kuaishouCookie
-      });
+      const saved = await window.cliplab.setAppConfig(
+        Object.fromEntries(platforms.map(id => [cookieKey(id), config[cookieKey(id)] || ""]))
+      );
       setConfig(saved);
       setNotice("下载设置已保存。");
     } catch (error) {
@@ -368,6 +372,7 @@ export default function App() {
           inputPath: watermarkVideoPath,
           outputDirectory: watermarkOutputDirectory,
           region,
+          maskMode: mode === "subtitle" && !detectSubtitles ? "subtitle_all" : mode,
           algorithm: "sttn_auto"
         })
       });
@@ -377,7 +382,7 @@ export default function App() {
         return sortTasks(next);
       });
       setView("tasks");
-      setNotice("去水印任务已创建。");
+      setNotice(mode === "subtitle" ? "去字幕任务已创建。" : "去水印任务已创建。");
       refreshTasks();
     } catch (error) {
       setNotice((error as Error).message);
@@ -414,37 +419,37 @@ export default function App() {
   };
 
   const onOverlayPointerDown = (event: PointerEvent<HTMLDivElement>) => {
+    if (!event.isPrimary || event.button !== 0) return;
     videoRef.current?.pause();
     setIsVideoPlaying(false);
     event.currentTarget.setPointerCapture(event.pointerId);
     const rect = event.currentTarget.getBoundingClientRect();
-    const startX = (event.clientX - rect.left) / rect.width;
-    const startY = (event.clientY - rect.top) / rect.height;
+    const startX = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
+    const startY = Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height));
     setDragStart({ x: startX, y: startY });
     setDraftRect({ x: startX, y: startY, width: 0, height: 0 });
   };
 
-  const onOverlayPointerMove = (event: PointerEvent<HTMLDivElement>) => {
-    if (!dragStart) {
-      return;
-    }
+  const pointerRegion = (event: PointerEvent<HTMLDivElement>) => {
+    if (!dragStart) return null;
     const rect = event.currentTarget.getBoundingClientRect();
     const currentX = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
     const currentY = Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height));
-    setDraftRect({
+    return {
       x: Math.min(dragStart.x, currentX),
       y: Math.min(dragStart.y, currentY),
       width: Math.abs(currentX - dragStart.x),
       height: Math.abs(currentY - dragStart.y)
-    });
+    };
   };
 
   const onOverlayPointerUp = (event: PointerEvent<HTMLDivElement>) => {
     if (event.currentTarget.hasPointerCapture(event.pointerId)) {
       event.currentTarget.releasePointerCapture(event.pointerId);
     }
-    if (draftRect && draftRect.width > 0.01 && draftRect.height > 0.01) {
-      setRegion(draftRect);
+    const selected = pointerRegion(event);
+    if (selected && selected.width > 0.01 && selected.height > 0.01) {
+      setRegion(selected);
     }
     setDragStart(null);
     setDraftRect(null);
@@ -639,7 +644,9 @@ export default function App() {
                     <div
                       className="selection-surface"
                       onPointerDown={onOverlayPointerDown}
-                      onPointerMove={onOverlayPointerMove}
+                      onPointerMove={event => {
+                        if (event.isPrimary && dragStart) setDraftRect(pointerRegion(event));
+                      }}
                       onPointerUp={onOverlayPointerUp}
                       onPointerCancel={() => { setDragStart(null); setDraftRect(null); }}
                     >
@@ -689,41 +696,74 @@ export default function App() {
             </section>
             <section className="panel watermark-options">
               <h3><Eraser />处理设置</h3>
-              <div className="option-block">
-                <div className="section-header">
-                  <h4><FileVideo />源视频</h4>
-                  <button className="text-button" onClick={onPickVideo} type="button">{watermarkVideoPath ? "重新选择" : "选择视频"}</button>
+              <div className="watermark-controls">
+                <div className="option-block">
+                  <div className="repair-modes" role="group" aria-label="处理方式">
+                    {([["subtitle", "AI 去字幕"], ["smart", "文字水印"], ["box", "整框修复"]] as const).map(([id, label]) => (
+                      <button key={id} type="button" aria-pressed={mode === id} onClick={() => setChosenMode(id)}
+                        disabled={id === "subtitle" && !subtitlesAvailable}
+                        title={id === "subtitle" && !subtitlesAvailable ? "未找到 STTN 模型，请查看设置" : undefined}>
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                  {mode === "subtitle" ? (
+                    <>
+                      <p>框住最长一行字幕和描边，使用本机 STTN 修复。</p>
+                      <label className="subtitle-filter">
+                        <input type="checkbox" checked={detectSubtitles}
+                          onChange={event => setDetectSubtitles(event.currentTarget.checked)} />
+                        仅修复有字幕的画面
+                      </label>
+                      {!detectSubtitles && <p>将逐帧处理整个选区，适合漏检的浅色或特殊字体。</p>}
+                    </>
+                  ) : mode === "smart" ? (
+                    <p>框住小范围文字或角标，优先从相邻画面补回背景。</p>
+                  ) : (
+                    <p>适合小图标。请紧贴轮廓框选，选区过大会出现模糊。</p>
+                  )}
                 </div>
-                <p>{watermarkVideoPath || "尚未选择视频"}</p>
-              </div>
-              <div className="option-block">
-                <div className="section-header">
-                  <h4><ScanLine />水印区域</h4>
-                  <small>{selection ? "已框选" : "未框选"}</small>
+                <div className="option-block">
+                  <div className="section-header">
+                    <h4><FileVideo />源视频</h4>
+                    <button className="text-button" onClick={onPickVideo} type="button">{watermarkVideoPath ? "重新选择" : "选择视频"}</button>
+                  </div>
+                  <p className="truncate" title={watermarkVideoPath}>{watermarkVideoPath.split(/[\\/]/).pop() || "尚未选择视频"}</p>
                 </div>
-                {selection ? (
-                  <dl className="region">
-                    {([["左侧", selection.x], ["顶部", selection.y], ["宽度", selection.width], ["高度", selection.height]] as const)
-                      .map(([label, value]) => (
-                        <div key={label}><dt>{label}</dt><dd>{(value * 100).toFixed(1)}%</dd></div>
-                      ))}
-                  </dl>
-                ) : <p>在视频画面上按住鼠标拖动，覆盖完整水印。</p>}
-              </div>
-              <div className="option-block">
-                <div className="section-header">
-                  <h4><Folder />输出目录</h4>
-                  <button className="text-button" onClick={onPickWatermarkOutputDir} type="button">更改目录</button>
+                <div className="option-block">
+                  <div className="section-header">
+                    <h4><ScanLine />{mode === "subtitle" ? "字幕区域" : "水印区域"}</h4>
+                    {mode === "subtitle" && watermarkVideoPath ? (
+                      <button className="text-button" type="button" onClick={() => {
+                        videoRef.current?.pause();
+                        setRegion({ x: 0.05, y: 0.8, width: 0.9, height: 0.2 });
+                      }}>框选底部</button>
+                    ) : <small>{selection ? "已框选" : "未框选"}</small>}
+                  </div>
+                  {selection ? (
+                    <dl className="region">
+                      {([["左侧", selection.x], ["顶部", selection.y], ["宽度", selection.width], ["高度", selection.height]] as const)
+                        .map(([label, value]) => (
+                          <div key={label}><dt>{label}</dt><dd>{(value * 100).toFixed(1)}%</dd></div>
+                        ))}
+                    </dl>
+                  ) : <p>在预览画面上拖动鼠标进行框选。</p>}
                 </div>
-                <p>{watermarkOutputDirectory || "与原视频保存在同一目录"}</p>
-                {watermarkOutputDirectory && (
-                  <button className="text-button" type="button" onClick={() => setWatermarkOutputDirectory("")}>使用原目录</button>
-                )}
+                <div className="option-block">
+                  <div className="section-header">
+                    <h4><Folder />输出目录</h4>
+                    <button className="text-button" onClick={onPickWatermarkOutputDir} type="button">更改目录</button>
+                  </div>
+                  <p className="truncate" title={watermarkOutputDirectory}>{watermarkOutputDirectory || "与原视频保存在同一目录"}</p>
+                  {watermarkOutputDirectory && (
+                    <button className="text-button" type="button" onClick={() => setWatermarkOutputDirectory("")}>使用原目录</button>
+                  )}
+                </div>
               </div>
               <footer>
-                <p>新文件名会添加 <code>_no_watermark</code> 后缀，原视频会保留。</p>
-                <button className="primary-button" disabled={!region || !watermarkVideoPath} onClick={onCreateWatermarkTask} type="button">
-                  <Eraser />创建去水印任务
+                <p>新文件添加 <code>_no_watermark</code> 后缀，保留原片。</p>
+                <button className="primary-button" disabled={!region || !watermarkVideoPath || (mode === "subtitle" && !subtitlesAvailable)} onClick={onCreateWatermarkTask} type="button">
+                  <Eraser />{mode === "subtitle" ? "开始去字幕" : "创建去水印任务"}
                 </button>
               </footer>
             </section>

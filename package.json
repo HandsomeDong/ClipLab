@@ -1,6 +1,6 @@
 {
   "name": "cliplab",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "private": true,
   "description": "ClipLab desktop tools for video downloads and watermark removal.",
   "author": "HandsomeDong",
@@ -78,7 +78,11 @@
       "extraResources": [
         {
           "from": "backend/dist/win/cliplab-backend",
-          "to": "backend/dist"
+          "to": "backend/dist",
+          "filter": [
+            "**/*",
+            "!_internal/onnxruntime/capi/onnxruntime.dll"
+          ]
         }
       ],
       "artifactName": "${productName}-${version}-Windows-${arch}.${ext}",
