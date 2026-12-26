@@ -4,11 +4,11 @@
 
 ClipLab is a local-first video utility for Windows and macOS. It supports batch downloads of videos you have permission to save and lets you select an area of a local video for watermark removal.
 
-> **Project statement**
+> **Project purpose and user responsibilities**
 >
-> **I share ClipLab for learning and technical discussion only. I do not intend to profit from it.** I built this personal project to explore cross-platform desktop development and video processing. ClipLab has no affiliation or partnership with Douyin or Kuaishou.
+> I built ClipLab to explore cross-platform desktop development and video processing. **I share it for learning and technical discussion only, with no intention of making a profit.**
 >
-> Even for public videos, check that you have permission to download, edit or repost them. See [usage guidelines and rights concerns](#usage-guidelines-and-rights-concerns).
+> Check that you have the necessary permissions before downloading, editing or sharing content. **You are responsible for any violations of applicable law, platform rules or the rights of others resulting from your use of ClipLab.** See [usage guidelines and rights concerns](#usage-guidelines-and-rights-concerns).
 
 [Download the latest release](https://github.com/HandsomeDong/ClipLab/releases/latest) · [Builds](https://github.com/HandsomeDong/ClipLab/actions/workflows/desktop-release.yml) · [Release guide](#automated-builds-and-releases)
 
@@ -48,8 +48,10 @@ The downloads bundle Python and FFmpeg. Windows builds are unsigned. Mac builds 
 
 ## Usage guidelines and rights concerns
 
-- **Follow platform rules.** Comply with applicable laws and the terms of [Douyin](https://www.douyin.com/draft/douyin_agreement/douyin_agreement_user.html?id=6773906068725565448) and [Kuaishou](https://www.kuaishou.com/about/policy?tab=protocol). Do not bypass sign-in checks, access controls or download restrictions, or collect platform content in bulk without permission.
-- **Respect creators.** Download and process only your own work or content you have permission to use, and only where the platform allows it. Obtain permission before removing someone else's watermark, attribution or copyright notice, or reposting or reselling their work.
+- **Follow platform rules.** Comply with applicable laws and the terms of [Douyin](https://www.douyin.com/draft/douyin_agreement/douyin_agreement_user.html?id=6773906068725565448) and [Kuaishou](https://www.kuaishou.com/about/policy?tab=protocol). Check that the platform permits your method of access and download. Do not automate content collection without permission.
+- **Protect system security.** Do not bypass authentication, access controls or download restrictions. Never gain unauthorized access to, take control of or damage someone else's computer systems. Stop sending requests if the platform denies access or applies a rate limit. Do not disrupt the service with excessive requests or repeated retries.
+- **Protect accounts and data.** Use only your own account and credentials. Do not obtain, use or disclose anyone else's cookies, personal information or nonpublic data without authorization.
+- **Respect creators.** Even when videos are public, download and process only your own work or content you have permission to use. Obtain permission before removing someone else's watermark, attribution or copyright notice, or reposting or reselling their work.
 - **Keep use noncommercial.** Please do not use ClipLab to offer paid services such as extracting video links or downloading videos for others.
 
 If you are a rights holder and believe this project infringes your rights, please share a public link and a short description through [GitHub Issues](https://github.com/HandsomeDong/ClipLab/issues) so I can investigate. Issues are public. Keep cookies, sign-in QR codes, identity documents and other sensitive information private.
@@ -321,8 +323,8 @@ uv run --project backend --locked python scripts/verify-package.py x64
 
 ### Douyin parse failure
 
-- retry once
-- if sign-in is required, scan the code or enter a cookie in Settings. If visibility is restricted, check the post in Douyin.
+- Stop sending requests if Douyin denies access, applies a rate limit or restricts the post's visibility. If the network connection dropped, retry once it is restored.
+- If Douyin allows the download but requires sign-in, scan the QR code or enter the cookie from your own account in Settings.
 
 ### Port `8765` is occupied
 
