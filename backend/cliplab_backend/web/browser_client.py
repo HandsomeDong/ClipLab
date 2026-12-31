@@ -29,6 +29,15 @@ class PlatformBrowser:
     def __init__(self):
         self.enabled = os.environ.get("CLIPLAB_BROWSER") == "1"
 
+    async def ready(self) -> bool:
+        if not self.enabled or os.getenv("CLIPLAB_EMBEDDED_BROWSER") != "1":
+            return True
+        try:
+            async with httpx.AsyncClient(trust_env=False, timeout=1.5) as client:
+                return (await client.get("http://127.0.0.1:8766/ready")).is_success
+        except httpx.HTTPError:
+            return False
+
     async def _post(self, path: str, body: dict, timeout: int = 40) -> httpx.Response:
         async with httpx.AsyncClient(base_url="http://127.0.0.1:8766", trust_env=False, timeout=timeout) as client:
             return await client.post(path, json=body)
@@ -49,7 +58,7 @@ class PlatformBrowser:
                     raise HTTPException(response.status_code, detail)
         except (httpx.HTTPError, ValueError):
             pass
-        raise HTTPException(503, "NAS 登录窗口暂时不可用，请检查 browser 容器并重试。")
+        raise HTTPException(503, "NAS 登录窗口暂时不可用，请检查 ClipLab 容器日志并重试。")
 
     async def verify(self, platform: str, value: str) -> str:
         if self.enabled and platform in NAMES and platform != "bilibili":
@@ -77,4 +86,4 @@ class PlatformBrowser:
             raise
         except (httpx.HTTPError, ValueError):
             pass
-        raise MediaError("无法使用 NAS 平台浏览器，请检查 browser 容器或稍后重试。")
+        raise MediaError("无法使用 NAS 平台浏览器，请检查 ClipLab 容器日志或稍后重试。")

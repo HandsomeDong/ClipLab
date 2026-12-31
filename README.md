@@ -4,7 +4,7 @@
 
 **NAS 网页版**　[群晖部署指南](./README_DOCKER.md) · [下载离线包](https://github.com/HandsomeDong/ClipLab/actions/workflows/web-docker.yml) · [在线部署模板](./deploy/docker-compose.yml)
 
-手机在内网提交下载任务，NAS 直接写入已有素材目录。Web 版独立运行，桌面端可以关机。在线镜像为 `ghcr.io/handsomedong/cliplab-web:latest`，支持 Linux AMD64。
+从 0.2.5 起，网页、下载队列和扫码浏览器都在**一个容器**里。群晖可以直接运行 `ghcr.io/handsomedong/cliplab-web:latest`（Linux AMD64），映射 `9999 → 8765` 并挂载 `/downloads`、`/data`、`/keys`。手机提交后 NAS 直接写入已有素材目录，桌面端可以关机。首次安装见[映像直接运行](README_DOCKER.md#映像直接运行)，旧版请先看[升级与回退](README_DOCKER.md#升级与回退)。
 
 ClipLab（七里翔短视频下载工具）适用于 Windows 和 macOS。它支持从分享文案中提取链接、批量下载获准保存的视频和图文作品，也可以为本地视频框选去水印区域。桌面端使用 Electron、React 和 TypeScript，后端使用 FastAPI。
 

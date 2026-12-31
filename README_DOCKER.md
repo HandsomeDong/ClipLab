@@ -1,87 +1,105 @@
 # ClipLab Web · 群晖 Docker 部署
 
-在家庭局域网内用 iPhone、安卓或电脑提交分享文案。NAS 负责下载，提交成功后可关闭浏览器。Web 版独立运行，桌面端无需开机。仅保存你有权下载、平台允许保存的作品。
+从 0.2.5 起，**一个镜像、一个容器、一个网页端口**就能使用下载队列、扫码浏览器和 Cookie 导入。适用于安装了 Container Manager 的群晖 DS225+ 及其他 Linux AMD64 主机。手机提交后由 NAS 下载，电脑可关机。仅保存有权下载且平台允许保存的作品。
 
-适用于群晖 DS225+ 或其他支持 Linux AMD64 容器的主机。群晖请先安装 Container Manager。下载任务、登录状态和配置与桌面版相互独立。
+- **第一次安装**可以在[映像直接运行](#映像直接运行)中填几项，无需 YAML。
+- 习惯命令行可用 [docker run](#docker-run)。需要用项目管理配置时可选 [Compose](#compose-项目)。
+- **已有 0.2.2 至 0.2.4** 请先看[升级与回退](#升级与回退)，尤其要保留已有的浏览器卷。不要启动两个实例共用一份数据库。
 
-| 部署方式 | 获取镜像和配置 | 适用场景 |
-| --- | --- | --- |
-| 在线拉取 | [在线 Compose 模板](https://github.com/HandsomeDong/ClipLab/blob/main/deploy/docker-compose.yml) 默认使用 `ghcr.io/handsomedong/cliplab-web:latest` | NAS 可以访问 GHCR，并且有镜像读取权限 |
-| 离线导入 | 在 [ClipLab Web AMD64](https://github.com/HandsomeDong/ClipLab/actions/workflows/web-docker.yml) 的成功运行页面下载 Artifacts 中的 `ClipLab-Web-…-amd64`，解压后使用包内的 YAML 和 tar | NAS 不方便直连 GHCR，或想保留可随时回退的副本 |
+## 1. 先准备三个文件夹
 
-新项目从第 1 节开始。已有项目请直接看[升级与回退](#升级与回退)，保留现有端口、目录、用户和认证设置。GitHub 负责打包和发布，更新 NAS 由你手动执行。
+在 File Station 里新建 `data` 和 `keys`，素材可选已有文件夹。三个目录相互独立。示例中的存储空间号、共享文件夹名均可更换。
 
-## 1. 准备群晖目录
+| 群晖文件夹示例 | 容器内路径（固定） | 内容 |
+|---|---|---|
+| `/volume1/创作/视频素材` | `/downloads` | 下载的素材 |
+| `/volume1/docker/cliplab/data` | `/data` | 数据库、队列、设置、加密的 Cookie |
+| `/volume1/docker/cliplab/keys` | `/keys` | 与数据库配套的密钥 |
 
-1. 在 File Station 新建项目文件夹，例如 `/volume1/docker/cliplab`。在它下面创建 `data` 和 `keys` 两个文件夹。项目目录限管理员和运行账户访问。
-2. 找到原有的素材文件夹，在属性里查看实际绝对路径。例如 `/volume2/创作/视频 素材`。无需移动或复制素材。不要把整个存储空间、整个共享盘、项目目录或其父目录授权给容器。
-3. 准备一个有以上三个目录读写权限的非管理员账户。确认它在父目录有穿越权限，在目标目录可创建、重命名和移除临时文件。可以在 DSM 任务计划中以该用户运行一次 `id`，查看输出中的 uid 和 gid。已有终端也可执行 `id 用户名`。以下数字仅为示例。
-4. 将所选部署方式对应的 `docker-compose.yml` 放在项目文件夹下，确保它与 `data`、`keys` 同级。不要把数据库和密钥放入素材目录，也不要将数据库放在电脑挂载的 SMB 盘。
+三处都要选**读写**，运行用户还要有父目录穿越权限。选一个能在这三处创建、重命名、删除临时文件的普通账户。可在 DSM 任务计划中以该用户运行一次 `id`，或在已有终端执行 `id 用户名`。例如 `uid=1032(...) gid=100(...)` 对应 `PUID=1032`、`PGID=100`。素材文件夹名称支持中文和空格。不要映射整个共享盘，不要把数据库和密钥放到素材文件夹或电脑挂载的 SMB 盘上。
 
-## 2. 修改配置文件开头的三项
+## 2. 选择一种运行方式
 
-直接编辑前三个以 `x-` 开头的配置值即可，保留 & 后面的锚点名。以下三行可整体替换原文件中对应的三行，示例使用家庭 Wi-Fi 直连。
+### 映像直接运行
+
+1. 在 **NAS 的 Docker** 中拉取 `ghcr.io/handsomedong/cliplab-web:0.2.5`，或用 `latest`。镜像位于 GitHub Container Registry，默认的 Docker Hub 搜索可能找不到。若已拉取或已从离线包导入，直接做下一步。
+2. 打开「Container Manager → 映像」，选中 ClipLab，点「运行」。容器名可填 `cliplab`，勾选自动重新启动。保持默认启动命令和桥接网络，无需启用特权模式、Web Station 或另建浏览器容器。
+3. 端口只映射一条 TCP，本地端口填 `9999`，容器端口填 `8765`。本地端口被占用时只改左边。存储空间按上表添加三个文件夹。**新装时让 Docker 自动管理 `/profiles` 卷**，不用再建文件夹。
+4. 在「环境」里修改下表的值。完成后启动，按[启动检查](#启动检查)验证。
+
+| 环境变量 | 怎么填 |
+|---|---|
+| `PUID`、`PGID` | 分两项填写上一步查到的数字，默认均为 `10001`，禁止填 `0` |
+| `CLIPLAB_EXTRA_GID` | 仅当写入权来自附加组时填写该组的数字 GID，优先选普通组 |
+| `CLIPLAB_AUTH` | 默认 `password`。仅可信家庭内网可填 `none` 直接进入下载页 |
+| `TZ` | 默认 `Asia/Shanghai` |
+| `CLIPLAB_ORIGIN` | 手机直连留空，反向代理见下文 |
+
+容器启动器负责切换用户及转发停止信号，不会批量修改 NAS 文件的所有者或权限。网页和浏览器进程均以非 root 身份运行，附加组仅传给网页下载进程。浏览器服务在容器内监听 `127.0.0.1:8766`，Chromium 按需启动。**不要映射 8766**。
+
+### docker run
+
+下面的命令在 NAS 终端执行。把地址、账户 ID 和三个目录换成实际值。已拉取镜像可以省略第一行。通过 `-v cliplab_profiles:/profiles` 固定浏览器卷名称，以后重建更容易复用。
+
+```sh
+docker pull ghcr.io/handsomedong/cliplab-web:0.2.5
+docker run -d --name cliplab --restart unless-stopped --stop-timeout 75 \
+  -p 192.168.1.50:9999:8765 \
+  -e PUID=1032 -e PGID=100 \
+  -v "/volume1/创作/视频素材:/downloads" \
+  -v "/volume1/docker/cliplab/data:/data" \
+  -v "/volume1/docker/cliplab/keys:/keys" \
+  -v cliplab_profiles:/profiles \
+  ghcr.io/handsomedong/cliplab-web:0.2.5
+```
+
+只在可信内网免登录时，在镜像名之前增加 `-e CLIPLAB_AUTH=none`。默认的 `password` 模式会生成初始化码。
+
+### Compose 项目
+
+把[在线模板](./deploy/docker-compose.yml)放在与 `data`、`keys` 同级的项目文件夹中。修改顶部四项，保留锚点名。命令行和 YAML 中的 NAS 路径需要完整的 `/volumeN/...`，可在 File Station 属性里查看。
 
 ```yaml
-x-media-path: &media-path "/volume2/创作/视频 素材"
-x-user: &user "1032:100"
+x-media-path: &media-path "/volume1/创作/视频素材"
+x-puid: &puid "1032"
+x-pgid: &pgid "100"
 x-web-port: &web-port "192.168.1.50:9999:8765"
 ```
 
-| 配置 | 应填写的内容 |
-| --- | --- |
-| `x-media-path` | 你已有素材文件夹的群晖绝对路径。保留引号，支持中文和空格。容器内固定为 `/downloads` |
-| `x-user` | 上一步取得的实际 UID:GID，模板中的 10001:10001 只是占位 |
-| `x-web-port` | 依次填写群晖内网 IPv4、群晖端口和容器端口。手机使用中间的端口，默认 `9999`。最后的 `8765` 只在容器内使用，保持不变 |
+也可保留 YAML，复制 [.env.example](./deploy/.env.example) 为同目录的 `.env` 并填写 `CLIPLAB_MEDIA_PATH`、`PUID`、`PGID`、`CLIPLAB_BIND_IP` 和 `CLIPLAB_PORT`。YAML 字面量中的美元符号写作两个美元符号。默认 `127.0.0.1` 留给 NAS 本机反向代理，手机直连改成群晖的实际内网 IP。
 
-也可保留 YAML 原样，复制 `.env.example` 为同目录的 `.env` 并填写 `CLIPLAB_MEDIA_PATH`、`CLIPLAB_USER`、`CLIPLAB_BIND_IP` 和 `CLIPLAB_PORT`。如果文件夹名称含有美元符号，在 YAML 字面量里将它写为两个美元符号。
+在「Container Manager → 项目 → 创建」填名称 `cliplab`，选项目文件夹和现有 YAML，跳过 Web Station 并启动。也可在项目目录执行 `docker compose config` 和 `docker compose up -d`。在线模板在部署时拉取 `latest`，没有后台更新进程。要固定版本，在 `.env` 添加以下两行。
 
-**默认监听地址 127.0.0.1 供群晖本机反向代理使用。手机直连时一定要改为群晖的实际内网 IP。** 只准家庭网段访问，不开放路由器端口转发。HTTP 直连会明文传输请求和登录凭据，推荐日常使用 HTTPS。
+```dotenv
+CLIPLAB_IMAGE=ghcr.io/handsomedong/cliplab-web:0.2.5
+CLIPLAB_PULL_POLICY=missing
+```
+
+### 离线导入
+
+在电脑上登录 GitHub，从 [ClipLab Web AMD64](https://github.com/HandsomeDong/ClipLab/actions/workflows/web-docker.yml) 成功运行页面下载 `ClipLab-Web-…-amd64` 并解压。包内包含 tar、`docker-compose.yml`、`.env.example`、本说明和 `SHA256SUMS.txt`。可用 `sha256sum -c SHA256SUMS.txt` 或 Windows 的 `Get-FileHash -Algorithm SHA256 .\cliplab-web-*.tar` 校验。
+
+在「Container Manager → 映像 → 操作 → 导入 → 从文件添加」选择 tar。等列表中出现完整的本地标签后，选中它按[映像直接运行](#映像直接运行)操作，或者使用离线包附带的单服务 YAML 建项目。离线模板的本地标签含提交后缀，保留其 `pull_policy: never`。只做其中一种即可。
+
+### 启动检查
+
+- 只应有一个新容器，检查 `http://群晖内网IP:9999/api/health` 返回 `{"status":"ok"}`，其中包含内置浏览器服务的就绪检查。
+- 在同一家庭网络的手机上打开 `http://群晖内网IP:9999/`。密码模式首次使用时，从 `data/setup-code.txt` 取初始化码，设置至少 10 位的访问密码。免登录模式无需该文件。
+- 确认生成 `data/web.sqlite3` 和 `keys/cliplab.key`。进入「设置 → 保存方式」，可选直接保存、按平台（默认）或按平台和月份分类。用小文件验证实际保存位置。任务详情显示相对路径，网页不提供素材播放、预览或删除功能。
+
+## 3. 内网访问与账号
+
+端口仅允许可信家庭网段访问，不设置路由器端口转发。HTTP 直连会明文传输请求和登录凭据，建议通过 HTTPS 导入账号。访问免登录网页的设备可以提交任务、查看记录、使用和修改共享账号。
 
 ### 使用 DSM 内网 HTTPS（推荐）
 
-保留 `127.0.0.1:9999:8765`，在 DSM「控制面板 → 登录门户 → 高级 → 反向代理服务器」中，将你自己的内网 HTTPS 域名转发到 `http://127.0.0.1:9999`，配置手机信任的证书和仅允许家庭网段的访问规则。让手机在内网能解析此域名。在 YAML 的 environment 内把 `CLIPLAB_ORIGIN` 设为浏览器实际访问的 HTTPS 来源，例如 `"https://clip.example.com"`。包括非默认端口，不带路径。配置后用相同地址打开网页。不要将仅绑定地址当作唯一访问控制。
+使用 Compose 或 docker run 时保留 `127.0.0.1:9999:8765`，在 DSM「控制面板 → 登录门户 → 高级 → 反向代理服务器」中，将你自己的内网 HTTPS 域名转发到 `http://127.0.0.1:9999`，配置手机信任的证书和仅允许家庭网段的访问规则。让手机在内网能解析此域名。在 YAML 的 environment 内把 `CLIPLAB_ORIGIN` 设为浏览器实际访问的 HTTPS 来源，例如 `"https://clip.example.com"`。包括非默认端口，不带路径。配置后用相同地址打开网页。不要将仅绑定地址当作唯一访问控制。
 
 ### 家庭内网免登录
 
 在 `services.cliplab.environment` 下将 `CLIPLAB_AUTH` 设置为 `"none"`，或在通用模板同目录的 `.env` 写入 `CLIPLAB_AUTH=none`。保存配置并重新构建项目后，直接打开下载页即可。手机无需初始化码、访问密码或登录 Cookie。需要平台登录的作品可到「设置 → 平台登录」扫码，也可手填 Cookie。
 
 所有能访问该端口的设备都能查看任务、发起下载和修改设置。仅在受信任的家庭内网启用，避免公开转发端口。免登录会移除上次未使用的初始化码，保留已有密码、平台配置、素材和任务。通用模板默认使用 `password`，切回此模式后，已有密码继续有效，未设置密码的安装会生成新的初始化码。
-
-## 3. 获取镜像并启动
-
-### 在线拉取
-
-在线模板里的两个服务共用 `x-image` 和 `x-pull-policy`。默认使用 `latest` 和 `always`，执行 Compose 部署时拉取镜像。没有后台更新进程。要锁定版本，可在同目录的 `.env` 添加以下两行。
-
-```dotenv
-CLIPLAB_IMAGE=ghcr.io/handsomedong/cliplab-web:0.2.4
-CLIPLAB_PULL_POLICY=missing
-```
-
-首次发布的 GHCR 包默认私有。请在 [GitHub Packages](https://github.com/HandsomeDong/ClipLab/pkgs/container/cliplab-web) 检查可见性。公开包可匿名拉取。私有包需要有读取权限的 GitHub 账号和带 `read:packages` 的个人访问令牌（classic）。让执行部署的 Docker 客户端登录 `ghcr.io`。使用命令行时执行 `docker login ghcr.io -u 你的GitHub用户名`，在密码提示中输入令牌。不要把令牌写进 YAML、`.env`、Git 或聊天。如果 DSM 项目无法使用该登录信息，可选择离线导入。详见 [GitHub 容器仓库说明](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry)。
-
-### 离线导入
-
-1. 在电脑上登录 GitHub，解压 Actions 构建包。包内包含 tar、`docker-compose.yml`、`.env.example`、本说明和 `SHA256SUMS.txt`。在解压目录可运行 `sha256sum -c SHA256SUMS.txt`，Windows 可用 `Get-FileHash -Algorithm SHA256 .\cliplab-web-*.tar` 对照清单。请先校验，再编辑配置。
-2. 进入「Container Manager → 映像 → 操作 → 导入 → 从文件添加」。已将文件放进 File Station 时选「从此 DSM」，文件还在电脑上时选「从本地设备」。选择包中的 `cliplab-web-<版本>-<提交前12位>-amd64.tar`。
-3. 等映像列表出现 `cliplab-web` 和包内 YAML 对应的完整标签后再创建项目。离线包已配置 `pull_policy: never`，上传文件后仍需导入。无需在映像页单独运行。
-
-### 启动与检查
-
-1. 在「项目 → 创建」中填写项目名 `cliplab`，路径选上面的项目文件夹，使用该文件夹内的 Compose 文件或上传修改后的 YAML。无需再启用 Web Station。确认后启动。
-2. 使用手机访问上一节设置的 HTTPS 地址，或内网直连地址，例如 `http://192.168.1.50:9999/`。家庭免登录模式直接进入下载页。仅密码模式首次使用时，需要在 File Station 打开项目的 `data/setup-code.txt`，输入初始化码并设置至少 10 位的访问密码。设置成功后该文件会移除。
-3. 在「设置 → 保存方式」选择直接存入素材目录、按平台分类（默认）或按平台和月份分类。以小文件验证任务和实际文件位置。点击任务可查看相对于素材文件夹的路径。Web 端不提供文件浏览、播放、预览或删除素材接口。
-
-已有 Docker CLI 的主机也可在包含上述目录和配置的工作目录执行以下命令。
-
-```sh
-# 仅在离线模式下执行下一行，当前目录中只放一个镜像包
-docker load -i cliplab-web-*-amd64.tar
-docker compose config
-docker compose up -d
-docker compose ps
-```
 
 ### 平台登录和共享账号
 
@@ -108,28 +126,19 @@ docker compose ps
 1. 使用带「同步到网页」功能的客户端，在「设置 → 平台登录」中登录对应平台。只有通过客户端自身官网登录并加密保存的账号可以同步。手填内容和其他浏览器的账号不会自动传输。
 2. 网页端进入「设置 → 平台登录 → 客户端同步」。抖音、快手和 B 站的入口在「更多」或「管理」里。保持窗口打开。本机回环测试直接显示一次性配对码。NAS 上用 File Station 在项目的 `data` 目录打开网页指定的 `cliplab-pair-*.txt`，取得配对码。群晖容器部署时这个码不会通过免登录网页发送。
 3. 在桌面客户端所选平台点击「同步到网页」，输入网页显示的内网 IPv4 地址和配对码。核对原生确认框中的平台和地址，再点「授权同步」。只接受本机或内网 IPv4，不跟随重定向。请勿使用他人提供的配对码。
-4. 接收端向对应平台验证账号。若官网只返回动态网页，已启用的 browser 服务会在独立临时环境中检查登录，完成后清理该环境。若验证失败请检查网络、账号或官网提示。每次只同步一个平台，5 分钟内有效，使用后即作废。关闭窗口取消配对。不需要设置 ClipLab 访问密码，日常下载也不需要电脑开机。
+4. 接收端向对应平台验证账号。若官网只返回动态网页，内置浏览器会在独立临时环境中检查登录，完成后清理该环境。若验证失败请检查网络、账号或官网提示。每次只同步一个平台，5 分钟内有效，使用后即作废。关闭窗口取消配对。不需要设置 ClipLab 访问密码，日常下载也不需要电脑开机。
 
 配对使用一次性密钥和 AES-256-GCM 保护请求与保存回执，存储继续使用独立密钥加密。配对文件仅应允许 NAS 所有者和容器读取。短链接和媒体 CDN 不会收到共享 Cookie。平台登录仍受网络和平台限制，建议通过 HTTPS 访问管理页面。
 
 相同链接可以重复提交，包括在同一批次里多次出现。即使解析到同一作品，每次也独立排队。对成功任务点「重新下载」会新建记录，同名素材自动编号，原文件保持不变。
 
-两个服务使用同一个镜像。browser 没有额外的对外端口，也不挂载素材、数据库或密钥。浏览器配置由 Chromium 存在单独的 Docker 命名卷 `profiles`，按敏感数据保护，升级时保留该卷。手填 Cookie 仍在 ClipLab 数据库中加密保存。免登录模式下所有能访问此页面的设备均能使用、更换或移除共享账号。仅在可信内网使用，推荐 HTTPS。
-
 ### 升级与回退
 
-1. 保存旧 YAML，记下旧镜像标签或摘要，保留旧镜像。先确认新版可以拉取或已成功导入，避免停机后才发现网络或权限问题。等队列空闲后停止项目，备份 `data`、`keys` 和浏览器命名卷 `profiles`。
-2. 从 0.2.2 至 0.2.4 的旧离线项目切换到 GHCR 时，在原 YAML 的 `cliplab` 和 `browser` 两个服务下分别替换下方两行。若继续离线部署，则将两处 `image` 改为新包 YAML 中的本地镜像名，保留 `pull_policy: never`。使用新模板只需修改顶部的两个锚点。保留项目名称、端口、路径、UID/GID、附加组、认证模式和卷。
-
-   ```yaml
-   image: ghcr.io/handsomedong/cliplab-web:latest
-   pull_policy: always
-   ```
-
-3. 保存后在项目中选择「操作 → 构建」并启动，以后每次想更新 `latest` 时同样操作。使用命令行可在项目目录执行 `docker compose pull` 和 `docker compose up -d`。只重启原容器不会换镜像。检查两个服务状态、`/api/health`、已有下载记录及素材路径。
-4. 如需回退，恢复之前的固定版本、镜像摘要或已导入的本地镜像与对应拉取策略，重新构建。若数据库结构不兼容，在服务停止时恢复同一份备份中的数据库和密钥。不要清除项目数据或删除卷。
-
-更早的单容器项目如需官网扫码，请参照新版模板补充 `CLIPLAB_BROWSER: "1"`、`browser` 服务和顶层 `volumes` 声明。
+1. 等任务结束，记录旧镜像、端口、挂载、用户及认证设置。在旧项目或容器中**停止**服务，保留旧环境并备份 `data`、`keys` 和 `/profiles` 对应的卷。不要清除项目、删除卷、覆盖密钥，也不要让两个实例同时读写同一数据库。
+2. **旧双容器项目**可直接在原项目换成新版[单服务 YAML](./deploy/docker-compose.yml)，沿用项目名和 `profiles:/profiles`。保留原来的素材路径、`data`、`keys`、端口和认证模式。旧 `user` 或 `CLIPLAB_USER=1032:100` 拆成 `PUID=1032`、`PGID=100`，已有附加组可填 `CLIPLAB_EXTRA_GID`。移除旧的 `browser` 服务，不要沿用旧的 `user:`、`init:` 或浏览器启动命令。只在原 YAML 换镜像会保留旧架构。
+3. **改用直接运行**时，继续挂载原来的三个目录。如果要保留官网浏览器登录，请核对原 `browser` 容器挂载到 `/profiles` 的实际卷名，在 `docker run` 中用 `-v 原卷名:/profiles` 复用它。群晖界面无法选择旧卷时，可改用上一步的同名项目。选择全新浏览器卷后，官网扫码账号需重新登录，PC 导入的 Cookie、下载记录和设置仍随原数据库与密钥保留。
+4. **后续更新**时，直接运行的容器要复用上述挂载和环境变量。Docker 新建容器不会自动认领旧匿名卷，详见 [Docker 卷说明](https://docs.docker.com/engine/storage/volumes/#named-and-anonymous-volumes)。Compose 项目则选择「操作 → 构建」并启动，或执行 `docker compose pull` 和 `docker compose up -d`。仅重启已有容器不会更新镜像。
+5. 检查网页、历史记录、共享登录和素材写入，确认正常再处理停用的旧容器。需要回退时先停新版，再按旧配置和旧镜像启动，必要时从同一份备份恢复数据、密钥和卷。
 
 ## 4. 手机提交
 
@@ -158,12 +167,13 @@ docker compose ps
 | 现象 | 排查方法 |
 | --- | --- |
 | GHCR 报 `denied` 或 `unauthorized` | 检查包的可见性、访问权限和执行部署的 Docker 客户端登录状态。也可使用同次构建的离线包 |
-| `No such image: cliplab-web:…` | 核对离线镜像是否已经导入，两个服务的标签都要与 tar 中的本地标签一致，包括提交后缀。保留项目并重新构建 |
+| `No such image: cliplab-web:…` | 核对离线镜像是否已经导入，使用的标签要与 tar 中的本地标签一致，包括提交后缀。保留项目并重新构建 |
+| `/profiles` 不可写 | 新装时让 Docker 自动管理该卷。升级时检查旧命名卷是否正确，保留原权限。不要为新容器随意绑定一个空的普通共享文件夹到 `/profiles` |
 | `NanoCPUs can not be set` | 移除旧配置中的 `cpus: 2.0`，保留 `mem_limit: 1g`。选择「仅保存更改」，再到项目中选择「操作 → 构建」。模板已兼容没有启用 CPU CFS 配额的主机 |
 | 容器意外停止且「日志」显示「无可用日志」 | 旧配置指定了 `logging: driver: json-file` 时，删除该服务的整个 `logging` 配置块并重新构建，让容器使用 DSM 默认日志驱动。到「容器 → cliplab-cliplab-1 → 日志」查看启动错误 |
 | 首次部署时 `data` 为空 | 先确认项目里的 cliplab 容器正在运行。若容器反复重启，查看容器日志中的挂载和权限错误。启动检查通过后会生成 `web.sqlite3`。免登录模式无需 `setup-code.txt` |
 | 找不到路径或没有挂载 | 检查盘符对应的 `/volumeN`、目录名称、YAML 及 `./data`、`./keys`。模板禁止自动创建写错的路径 |
-| 目录不可写 | `/downloads` 对应素材目录，`/data` 和 `/keys` 对应项目下的同名文件夹。用 File Station 的「属性 → 权限」核对这三个目录。将 `x-user` 设为已获得三处读写权限的专用账户 UID 和 GID。如写入权来自额外的普通群组，可在该服务的 `user` 同级加 `group_add: ["实际群组号"]`。无需启用特权模式或放开所有人权限 |
+| 目录不可写 | `/downloads` 对应素材目录，`/data` 和 `/keys` 对应项目下的同名文件夹。用 File Station 的「属性 → 权限」核对这三个目录。将 `PUID`、`PGID` 设为已获得三处读写权限的账户和组编号。写入权来自附加组时设置 `CLIPLAB_EXTRA_GID`。无需启用特权模式或放开所有人权限 |
 | 手机打不开 | 检查 YAML 中的监听 IP、端口、防火墙、访客 Wi-Fi 隔离和 DNS。试访问 `/api/health` |
 | 网页提示来源不匹配 | 检查 `CLIPLAB_ORIGIN` 与手机实际访问的协议、主机、端口是否一致，直连时可留空 |
 | 提交成功但排队不动 | 查看下载页顶部提示，检查磁盘预留值和当前任务数 |
@@ -174,14 +184,14 @@ docker compose ps
 
 [工作流](https://github.com/HandsomeDong/ClipLab/actions/workflows/web-docker.yml) 在相关源文件、依赖、部署模板或工作流推送到 `main` 时运行。也可选择 **Run workflow** 手动打包。其他分支的手动构建只提供测试包。
 
-- 构建任务运行 Web 测试，在 Linux AMD64 上构建一次镜像。使用中文路径验证挂载和写入，并检查两种认证模式、健康状态、FFmpeg 和独立浏览器。成功后导出离线包，保留 14 天。
+- 构建任务运行 Web 测试，在 Linux AMD64 上构建一次镜像。用普通 docker run 和单服务 Compose 分别检查中文挂载路径、两种认证模式、进程权限、健康状态、FFmpeg、Chromium 和旧登录卷。成功后导出离线包，保留 14 天。
 - 主分支发布任务校验离线包、镜像架构和提交标签，再用 GitHub 自动提供的 `GITHUB_TOKEN` 推送同一镜像。无需提供 NAS 地址、账号、Cookie 或 SSH 密钥。只有发布任务申请 `packages: write`。若同名包已经存在，需允许此仓库的 Actions 写入该包。
-- `sha-<完整提交 SHA>` 标识构建来源。只有当前 `main` 的成功构建才更新 `latest`。首次发布一个版本时写入对应数字标签，后续同版本构建保留该数字标签。要发布新数字版本，随代码修改 [deploy/VERSION](https://github.com/HandsomeDong/ClipLab/blob/main/deploy/VERSION)，例如将 `0.2.4` 改为 `0.2.5`。桌面版的 `v*` Git 标签仍用于桌面安装包。
+- `sha-<完整提交 SHA>` 标识构建来源。只有当前 `main` 的成功构建才更新 `latest`。首次发布一个版本时写入对应数字标签，后续同版本构建保留该数字标签。要发布新数字版本，随代码修改 [deploy/VERSION](https://github.com/HandsomeDong/ClipLab/blob/main/deploy/VERSION)，例如将 `0.2.5` 改为 `0.2.6`。桌面版的 `v*` Git 标签仍用于桌面安装包。
 - 离线镜像的标签包含提交前 12 位，防止相同版本的多次构建混用。手动下载请在运行详情中核对提交号。若需要长期留存，请在到期前保存离线包。
 
 ## 从源码构建
 
-在仓库根目录构建。镜像包含下载后端、静态页面、FFmpeg 和 Chromium。正式运行使用一个 Uvicorn 进程管理队列，另一个服务负责独立浏览器。
+在仓库根目录构建。镜像包含下载后端、静态页面、FFmpeg 和 Chromium。正式运行使用一个 Uvicorn 进程管理队列，同一容器的另一进程负责内置浏览器。
 
 ```sh
 version=$(cat deploy/VERSION)

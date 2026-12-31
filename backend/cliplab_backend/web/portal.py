@@ -1,4 +1,4 @@
-"""An on-demand, isolated NAS browser. Runs in a second container on loopback only.
+"""On-demand NAS browser worker. It listens exclusively on loopback.
 
 A visible window always has a fresh profile. Saved profiles can only resolve a
 supported work through the existing resolver. No profile reader, login data
@@ -134,7 +134,7 @@ class BrowserPages(httpx.BaseTransport):
     """Use the browser's own request client only on its first-party page hosts.
 
     The resolver follows redirects itself. Media downloads remain on the
-    streaming, DNS-pinned transport in the main container.
+    streaming, DNS-pinned transport in the web worker.
     """
 
     def __init__(self, platform, context, loop):
@@ -323,6 +323,8 @@ class Portal:
 
     def prepare(self):
         self.root.mkdir(mode=0o700, parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(dir=self.root):
+            pass
         for path in self.root.glob(".pending-*"):
             if path.is_dir() and not path.is_symlink():
                 shutil.rmtree(path)

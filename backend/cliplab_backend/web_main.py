@@ -65,7 +65,7 @@ def check_directories(directories: tuple[Path, ...], require_mounts: bool):
                   for line in Path("/proc/self/mountinfo").read_text().splitlines()}
         for path in paths:
             if str(path) not in mounts:
-                raise RuntimeError(f"没有挂载 {path}。请在 Compose 的 volumes 中检查 source 和 target。")
+                raise RuntimeError(f"没有挂载 {path}。请在容器的存储空间设置中将 NAS 文件夹映射到 {path}。")
     for path in paths:
         try:
             if not require_mounts:
@@ -74,7 +74,9 @@ def check_directories(directories: tuple[Path, ...], require_mounts: bool):
                 probe.write(b"ok")
                 probe.flush()
         except OSError as error:
-            raise RuntimeError(f"{path} 不可写，请检查群晖文件夹、UID/GID、ACL 与可用空间。") from error
+            raise RuntimeError(
+                f"{path} 不可写，请检查 NAS 文件夹读写权限、PUID/PGID、附加组与可用空间。"
+            ) from error
 
 
 def create_app(*, data: Path | None = None, keys: Path | None = None, downloads: Path | None = None,
@@ -171,6 +173,8 @@ def create_app(*, data: Path | None = None, keys: Path | None = None, downloads:
     async def health():
         if app.state.worker and app.state.worker.done():
             raise HTTPException(503, "下载队列已停止。")
+        if not await queue.browser.ready():
+            raise HTTPException(503, "内置浏览器服务暂时不可用。")
         return {"status": "ok"}
 
     @app.get("/api/session")

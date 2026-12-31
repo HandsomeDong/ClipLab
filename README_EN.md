@@ -2,7 +2,7 @@
 
 [中文说明](./README.md)
 
-**ClipLab Web for NAS** runs independently of the desktop app. Submit downloads from your phone and save directly to an existing media folder. For Linux AMD64, use `ghcr.io/handsomedong/cliplab-web:latest` with the [online Compose template](./deploy/docker-compose.yml), or download a [tested offline bundle](https://github.com/HandsomeDong/ClipLab/actions/workflows/web-docker.yml). Set the host media path, service UID/GID and LAN binding before starting. See the [Synology Docker guide (Chinese)](./README_DOCKER.md).
+**ClipLab Web for NAS** runs the web UI, download queue and on-demand login browser in a single Linux AMD64 container as of 0.2.5. Run `ghcr.io/handsomedong/cliplab-web:latest` directly, use the [single-service Compose template](./deploy/docker-compose.yml), or download a [tested offline bundle](https://github.com/HandsomeDong/ClipLab/actions/workflows/web-docker.yml). Map host port 9999 to 8765, mount writable folders at `/downloads`, `/data` and `/keys`, and set `PUID` and `PGID`. Reuse the existing `/profiles` volume to keep browser logins across upgrades. See the [Synology Docker guide (Chinese)](./README_DOCKER.md).
 
 ClipLab is a local-first video utility for Windows and macOS. It supports batch downloads of videos and photo posts you have permission to save and lets you select an area of a local video for watermark removal.
 

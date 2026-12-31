@@ -19,15 +19,18 @@ FROM python-base
 WORKDIR /app
 ENV PYTHONPATH=/app/backend:/opt/deps PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 \
     CLIPLAB_APP_DATA=/data CLIPLAB_KEY_DIR=/keys CLIPLAB_DOWNLOAD_DIR=/downloads \
-    CLIPLAB_REQUIRE_MOUNTS=1 TZ=Asia/Shanghai PLAYWRIGHT_BROWSERS_PATH=/opt/browsers
+    CLIPLAB_REQUIRE_MOUNTS=1 TZ=Asia/Shanghai PLAYWRIGHT_BROWSERS_PATH=/opt/browsers \
+    PUID=10001 PGID=10001 CLIPLAB_AUTH=password
 COPY --from=dependencies /opt/deps /opt/deps
-RUN apt-get update && apt-get install -y --no-install-recommends libatomic1 fonts-wqy-zenhei \
+RUN apt-get update && apt-get install -y --no-install-recommends tini libatomic1 fonts-wqy-zenhei \
     && python -m playwright install --with-deps --no-shell chromium \
-    && rm -rf /var/lib/apt/lists/* && install -d -m 700 -o 10001 -g 10001 /profiles
+    && rm -rf /var/lib/apt/lists/* && install -d -m 700 -o 10002 -g 10002 /profiles
 COPY --from=ui /src/web-dist /app/web-dist
 COPY backend/cliplab_backend /app/backend/cliplab_backend
-USER 10001:10001
+# A named volume overrides this anonymous volume on Compose installs and upgrades.
+VOLUME ["/profiles"]
 EXPOSE 8765
+ENTRYPOINT ["/usr/bin/tini", "-s", "--"]
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
-  CMD ["python","-c","import urllib.request; urllib.request.urlopen('http://127.0.0.1:8765/api/health', timeout=3)"]
-CMD ["python","-m","uvicorn","cliplab_backend.web_main:app","--host","0.0.0.0","--port","8765","--workers","1","--no-proxy-headers","--no-access-log","--timeout-graceful-shutdown","5"]
+  CMD ["python","-I","-c","from urllib.request import ProxyHandler, build_opener; build_opener(ProxyHandler({})).open('http://127.0.0.1:8765/api/health', timeout=3)"]
+CMD ["python","-I","-u","/app/backend/cliplab_backend/web/container.py"]
