@@ -388,6 +388,11 @@ p.warning { display: flex; gap: 6px; align-items: flex-start; }
 .settings-column { display: flex; min-width: 0; flex-direction: column; gap: var(--gap); }
 .settings-panel { display: grid; gap: 13px; flex: none; padding-block: min(var(--pad), 20px); }
 .settings-panel > h3 + p { margin-top: -6px; }
+.login-heading { flex-wrap: wrap; gap: 8px; }
+.login-heading + p { margin-top: -5px; }
+.login-heading .secondary-button { color: var(--accent); }
+.cookie-field .actions { flex-wrap: wrap; gap: 8px; }
+.cookie-field .copy-cookie { display: inline-flex; align-items: center; gap: 4px; }
 .settings-panel p { font-size: 13px; line-height: 1.75; }
 .settings-panel > .primary-button { justify-self: start; margin-top: 2px; }
 .setting-field > code { padding: 10px 14px; background: #f7f8fc; border-radius: 9px; }
@@ -408,6 +413,11 @@ p.warning { display: flex; gap: 6px; align-items: flex-start; }
 .login-record > svg { color: var(--success); flex-shrink: 0; }
 .login-record.inactive, .login-record.inactive > svg { color: var(--error); }
 .login-record .text-button { margin-left: auto; flex-shrink: 0; }
+.login-record { flex-wrap: wrap; }
+.login-record .text-button + .text-button { margin-left: 8px; }
+.sync-login label { display: grid; gap: 6px; margin: 12px 0; font-size: 13px; }
+.sync-login label input { width: 100%; border-radius: 9px; padding: 10px; border: 1px solid #ccd2e2; color: inherit; background: transparent; }
+.sync-login p[role=alert] { color: var(--error); }
 .masked { -webkit-text-security: disc; }
 .masked::placeholder { -webkit-text-security: none; }
 .switch-label, .ready { display: inline-flex; align-items: center; gap: 9px; font-size: 13px; color: var(--body); cursor: pointer; }

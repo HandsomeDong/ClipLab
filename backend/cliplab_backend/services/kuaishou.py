@@ -11,11 +11,15 @@ import yaml
 from lxml import html as lxml_html
 
 from cliplab_backend.schemas import MediaSource
-from cliplab_backend.services.media_web import MediaError, gallery, https_url, page_data, urls
+from cliplab_backend.services.media_web import MediaError, client_for, gallery, https_url, job_transport, page_data, urls
 
 
 @contextmanager
 def _request_client(shared: httpx.Client, cookie: str, *, media: bool = False):
+    if job_transport.get():
+        with client_for("kuaishou", cookie, media=media) as client:
+            yield client
+        return
     if not cookie:
         yield shared
         return

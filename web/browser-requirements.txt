@@ -1,0 +1,5 @@
+# The NAS image targets Linux AMD64 and CPython 3.12.
+playwright==1.66.1 \
+    --hash=sha256:e7914239af3b60589b8f6c19ee6fb04a9d65ee094d1be30e7e839f5e71440aa7
+greenlet==3.3.2 \
+    --hash=sha256:43e99d1749147ac21dde49b99c9abffcbc1e2d55c67501465ef0930d6e78e070

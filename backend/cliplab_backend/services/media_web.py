@@ -4,12 +4,18 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Callable
+from contextvars import ContextVar
 from urllib.parse import parse_qs, urlsplit, urlunsplit
 
 import httpx
 
 from cliplab_backend.schemas import MediaSource
 from cliplab_backend.services.download_utils import extract_urls
+
+# Server jobs supply a transport that enforces public IPs on every connection.
+# Desktop clients retain their original network and system proxy behavior.
+job_transport: ContextVar[Callable[[], httpx.BaseTransport] | None] = ContextVar("job_transport", default=None)
 
 NAMES = {
     "douyin": "抖音", "kuaishou": "快手", "xiaohongshu": "小红书",
@@ -105,10 +111,20 @@ def client_for(platform: str, cookie: str, *, media: bool = False) -> httpx.Clie
         if not safe_host(request.url, domains):
             raise MediaError("平台返回了不受支持的跳转地址，已停止请求。")
         request.headers.pop("cookie", None)
-        if cookie and in_domains(request.url.host, COOKIE_DOMAINS[platform]):
+        # A shared web account is scoped to the site where the user signed in.
+        # Never copy it to shorteners, redirects to other sites or media CDNs.
+        host = request.url.host
+        if transport:
+            home = PAGE_DOMAINS[platform][0]
+            permitted = host in (home, "www." + home) or (platform == "bilibili" and host == "api.bilibili.com")
+        else:
+            permitted = in_domains(host, COOKIE_DOMAINS[platform])
+        if cookie and permitted:
             request.headers["Cookie"] = cookie
 
+    transport = job_transport.get()
     return httpx.Client(
+        **({"transport": transport(), "trust_env": False} if transport else {}),
         headers={"User-Agent": DESKTOP_UA, "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.6",
                  "Referer": "https://www." + PAGE_DOMAINS[platform][0] + "/"},
         timeout=60 if media else 25, follow_redirects=True, max_redirects=8,

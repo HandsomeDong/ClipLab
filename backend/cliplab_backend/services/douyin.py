@@ -6,7 +6,7 @@ import urllib.request
 from pathlib import Path
 
 from cliplab_backend.schemas import MediaSource
-from cliplab_backend.services.media_web import MediaError, client_for, gallery, page_data, urls
+from cliplab_backend.services.media_web import MediaError, client_for, gallery, job_transport, page_data, urls
 
 
 class DouyinVisibilityError(ValueError):
@@ -55,9 +55,19 @@ class DouyinResolver:
 
         kind = "video" if match[1].lower() == "video" else "note"
         aweme_id = match[2]
-        request = urllib.request.Request(
-            f"https://www.iesdouyin.com/share/{kind}/{aweme_id}/", headers=self.MOBILE_HEADERS,
-        )
+        detail = f"https://www.iesdouyin.com/share/{kind}/{aweme_id}/"
+        if job_transport.get():
+            with client_for("douyin", cookie) as client:
+                if cookie:
+                    # Try the authenticated first-party host. The public share
+                    # domain is outside the web account's cookie scope.
+                    first = client.get(f"https://www.douyin.com/share/{kind}/{aweme_id}/", headers=self.MOBILE_HEADERS)
+                    if first.is_success and b"_ROUTER_DATA" in first.content:
+                        return self.parse_post(first.text, url, aweme_id)
+                response = client.get(detail, headers=self.MOBILE_HEADERS)
+                response.raise_for_status()
+                return self.parse_post(response.text, url, aweme_id)
+        request = urllib.request.Request(detail, headers=self.MOBILE_HEADERS)
         if cookie:
             request.add_unredirected_header("Cookie", cookie)
         with urllib.request.urlopen(request, timeout=20) as response:

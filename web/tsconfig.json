@@ -1,0 +1,5 @@
+{
+  "extends": "../tsconfig.json",
+  "include": ["src", "../src/shared/platforms.ts", "../src/renderer/components/PlatformIcon.tsx"],
+  "references": []
+}

@@ -1,4 +1,7 @@
-import { cookieKey, emptyCookies, platforms } from "../src/shared/platforms.js";
+import { cookieKey, emptyCookies, platforms, sites } from "../src/shared/platforms.js";
+import { syncLogin } from "./account-sync.js";
+import { copyCookies } from "./cookie-clipboard.js";
+import { createHash } from "node:crypto";
 import { lanAddress, setLan } from "./lan.js";
 import { localBackend, submitDownloads } from "./downloads.js";
 import { openLogin } from "./login-window.js";
@@ -561,6 +564,16 @@ function desktopSender(event: IpcMainInvokeEvent) {
 async function startDesktop() {
   await app.whenReady();
   const logins = new LoginStore(path.join(app.getPath("userData"), "logins"), safeStorage);
+  const clipboardHash = (text: string) => createHash("sha256").update(text).digest("hex");
+  let lastCookieCopy = "";
+  ipcMain.handle("login:copy-cookies", (event, target: unknown) => {
+    if (!desktopSender(event).isFocused()) throw new Error("请从 ClipLab 主窗口复制。");
+    return copyCookies(target, readAppConfig(), logins, text => {
+      clipboard.writeText(text);
+      if (clipboard.readText() !== text) throw new Error("剪贴板写入失败。");
+      lastCookieCopy = clipboardHash(text);
+    });
+  });
   ipcMain.handle("login:states", event => {
     desktopSender(event);
     return logins.states();
@@ -575,6 +588,18 @@ async function startDesktop() {
     desktopSender(event);
     assertPlatform(platform);
     logins.remove(platform);
+  });
+  ipcMain.handle("login:sync", async (event, platform: unknown, address: string, code: string) => {
+    const parent = desktopSender(event);
+    assertPlatform(platform);
+    return syncLogin(platform, address, code, logins, async target => {
+      const answer = await dialog.showMessageBox(parent, {
+        type: "question", title: "确认同步登录", buttons: ["取消", "授权同步"], defaultId: 0, cancelId: 0,
+        message: "将" + sites[platform].name + "登录同步到 " + target + "？",
+        detail: "仅使用你在自己设备上获取的配对码。接收端将能使用此账号下载，所有能访问该网页的设备都可共用。"
+      });
+      return answer.response === 1;
+    });
   });
   ipcMain.handle("downloads:submit", (event, batch: DownloadBatch) => {
     desktopSender(event);
@@ -606,7 +631,13 @@ async function startDesktop() {
     writeAppConfig(nextConfig);
     return currentConfig();
   });
-  ipcMain.handle("clipboard:read-text", () => clipboard.readText());
+  ipcMain.handle("clipboard:read-text", event => {
+    desktopSender(event);
+    const text = clipboard.readText();
+    // The download panel's paste button must not echo a copied login into a URL box.
+    if (lastCookieCopy && clipboardHash(text) === lastCookieCopy) return "";
+    return text;
+  });
   ipcMain.handle("shell:open-folder", async (_event, targetPath: string) => {
     if (!targetPath) {
       return;

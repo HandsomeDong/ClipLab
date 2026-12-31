@@ -12,6 +12,11 @@ const api: Window["cliplab"] = {
   getLoginStates: () => ipcRenderer.invoke("login:states") as Promise<LoginStates>,
   login: (platform: LoginPlatform) => ipcRenderer.invoke("login:open", platform) as Promise<LoginResult>,
   removeLogin: (platform: LoginPlatform) => ipcRenderer.invoke("login:remove", platform) as Promise<void>,
+  syncLogin: (platform, address, code) => ipcRenderer.invoke("login:sync", platform, address, code) as Promise<boolean>,
+  copyCookies: target => {
+    if (!navigator.userActivation.isActive) return Promise.reject(new Error("请点击复制按钮。"));
+    return ipcRenderer.invoke("login:copy-cookies", target);
+  },
   submitDownloads: (batch: DownloadBatch) => ipcRenderer.invoke("downloads:submit", batch) as Promise<BatchDownloadResponse>,
   readClipboardText: () => ipcRenderer.invoke("clipboard:read-text") as Promise<string>,
   openFolder: (targetPath: string) => ipcRenderer.invoke("shell:open-folder", targetPath) as Promise<void>,

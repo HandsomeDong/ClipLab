@@ -1,0 +1,169 @@
+name: ClipLab Web AMD64
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'backend/cliplab_backend/**'
+      - 'web/**'
+      - 'src/shared/platforms.ts'
+      - 'src/shared/cookie-transfer.ts'
+      - 'src/renderer/components/PlatformIcon.tsx'
+      - 'deploy/**'
+      - 'package*.json'
+      - 'tsconfig*.json'
+      - 'scripts/publish-web-image.sh'
+      - 'Dockerfile'
+      - '.dockerignore'
+      - 'README_DOCKER.md'
+      - '.github/workflows/web-docker.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cliplab-web-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Test and package linux/amd64
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      tag: ${{ steps.meta.outputs.tag }}
+      artifact: ${{ steps.meta.outputs.artifact }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - id: meta
+        name: Select Web version and unique offline tag
+        run: |
+          set -euo pipefail
+          version=$(cat deploy/VERSION)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Invalid deploy/VERSION"; exit 1; }
+          tag="$version-${GITHUB_SHA:0:12}"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "artifact=ClipLab-Web-$tag-amd64" >> "$GITHUB_OUTPUT"
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
+        with:
+          version: '0.13.15'
+      - name: Test Web API and queue
+        env:
+          PYTHONPATH: backend
+        run: |
+          uv venv --python 3.12
+          uv pip install --require-hashes -r web/requirements.txt
+          uv pip install 'pytest>=9,<10'
+          .venv/bin/python -m pytest -q web/tests
+      - name: Build and test with a custom media folder
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          set -euo pipefail
+          export CLIPLAB_MEDIA_PATH="$RUNNER_TEMP/视频 素材"
+          export CLIPLAB_USER="$(id -u):$(id -g)"
+          mkdir -p "$CLIPLAB_MEDIA_PATH" deploy/data deploy/keys
+          compose() { docker compose -f deploy/docker-compose.yml "$@"; }
+          compose config --format json | jq -e 'all(.services[]; .image == "ghcr.io/handsomedong/cliplab-web:latest" and .pull_policy == "always")'
+          export CLIPLAB_IMAGE="cliplab-web:$TAG" CLIPLAB_PULL_POLICY=never
+          docker buildx build --load --platform linux/amd64 --provenance=false \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.version=$VERSION" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            -t "$CLIPLAB_IMAGE" .
+          trap 'compose down' EXIT
+          compose up -d --wait --wait-timeout 120
+          endpoint=$(compose port cliplab 8765)
+          test "$endpoint" = "127.0.0.1:9999"
+          curl -fsS "http://$endpoint/api/health"
+          curl -fsS "http://$endpoint/" | grep ClipLab
+          compose exec -T cliplab python -c "from imageio_ffmpeg import get_ffmpeg_exe; from pathlib import Path; print(get_ffmpeg_exe()); Path('/downloads/check.txt').write_text('ok')"
+          test "$(cat "$CLIPLAB_MEDIA_PATH/check.txt")" = ok
+          test -s deploy/data/setup-code.txt
+          compose down
+          export CLIPLAB_AUTH=none
+          compose up -d --wait --wait-timeout 120
+          test ! -e deploy/data/setup-code.txt
+          curl -fsS "http://$endpoint/api/session" | grep '"passwordless":true'
+          curl -fsS "http://$endpoint/api/tasks" | grep '"tasks"'
+          compose exec -T browser python - <<'PY'
+          import asyncio, tempfile
+          from pathlib import Path
+          from cliplab_backend.web.portal import portal
+          async def test():
+              with tempfile.TemporaryDirectory(dir="/profiles") as directory:
+                  for _ in range(2):
+                      ctx = await portal.launch(Path(directory))
+                      page = await ctx.new_page()
+                      await page.set_content('<p>扫码登录</p>')
+                      assert await page.screenshot()
+                      await ctx.close()
+                  await portal.engine.stop()
+          asyncio.run(test())
+          PY
+      - name: Export tested image and matching offline Compose file
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          set -euo pipefail
+          mkdir bundle
+          docker save -o "bundle/cliplab-web-$TAG-amd64.tar" "cliplab-web:$TAG"
+          cp README_DOCKER.md deploy/.env.example bundle/
+          sed -e "s|^x-image: .*|x-image: \&image \"cliplab-web:$TAG\"|" \
+              -e 's|^x-pull-policy: .*|x-pull-policy: \&pull-policy "never"|' \
+              deploy/docker-compose.yml > bundle/docker-compose.yml
+          cd bundle
+          docker compose config --format json | jq -e --arg img "cliplab-web:$TAG" \
+            '(.services | length == 2) and all(.services[]; .image == $img and .pull_policy == "never")'
+          sha256sum *.tar docker-compose.yml README_DOCKER.md .env.example > SHA256SUMS.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ${{ steps.meta.outputs.artifact }}
+          path: bundle/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 3
+
+  publish:
+    name: Publish tested image to GHCR
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      actions: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/publish-web-image.sh
+          sparse-checkout-cone-mode: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: ${{ needs.build.outputs.artifact }}
+          path: bundle
+      - name: Verify offline package and load the same image
+        working-directory: bundle
+        env:
+          TAG: ${{ needs.build.outputs.tag }}
+        run: |
+          set -euo pipefail
+          sha256sum -c SHA256SUMS.txt
+          docker load -i "cliplab-web-$TAG-amd64.tar"
+          test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "cliplab-web:$TAG")" = linux/amd64
+          test "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "cliplab-web:$TAG")" = "$GITHUB_SHA"
+      - name: Publish commit, version and latest tags
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.build.outputs.tag }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: bash scripts/publish-web-image.sh

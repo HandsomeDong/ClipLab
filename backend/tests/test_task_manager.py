@@ -1,4 +1,5 @@
 import asyncio
+from pathlib import Path
 
 from cliplab_backend.schemas import CreateDownloadTaskRequest, CreateWatermarkTaskRequest, MediaSource, WatermarkRegion
 from cliplab_backend.services.events import EventBus
@@ -14,6 +15,41 @@ class StubResolverService:
 
 class StubModelManager:
     pass
+
+
+def test_repeated_downloads_keep_independent_files_and_tasks(tmp_path, monkeypatch):
+    service = ResolverService()
+    url = "https://www.douyin.com/video/42"
+    monkeypatch.setattr(service.douyin, "resolve_video", lambda source, cookie: MediaSource(
+        platform="douyin", shareUrl=source, resolvedId="42", title="sample",
+        author="demo", duration=3, downloadUrl="https://www.douyin.com/example"))
+
+    def download(url, output, progress, cookie):
+        with Path(output).open("xb") as file:
+            file.write(b"fixture")
+        return output
+
+    monkeypatch.setattr(service.douyin_downloader, "download", download)
+
+    async def scenario():
+        database = Database(tmp_path / "tasks.sqlite3")
+        manager = TaskManager(TaskRepository(database), LogRepository(database), EventBus(), service,
+                              StubWatermarkService(), StubModelManager())
+        await manager.start()
+        try:
+            tasks = [await manager.create_download_task(CreateDownloadTaskRequest(
+                shareUrl=url, outputDirectory=str(tmp_path))) for _ in range(2)]
+            await asyncio.wait_for(manager.queue.join(), timeout=5)
+            assert tasks[0].id != tasks[1].id
+            outputs = [manager.repository.get(task.id) for task in tasks]
+            assert all(result.status == "succeeded" for result in outputs)
+            assert [Path(result.outputPath).name for result in outputs] == ["sample.mp4", "sample (2).mp4"]
+            assert all(Path(result.outputPath).read_bytes() == b"fixture" for result in outputs)
+        finally:
+            await manager.stop()
+            service.close()
+
+    asyncio.run(scenario())
 
 
 def test_login_is_available_for_resolution_and_download_but_not_persisted(tmp_path, monkeypatch):

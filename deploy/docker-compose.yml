@@ -1,0 +1,86 @@
+# 群晖 Container Manager → 项目 → YAML 配置
+# 把下一行改成已有素材文件夹的绝对路径，可包含中文、空格。也可设置 CLIPLAB_MEDIA_PATH。
+x-media-path: &media-path "${CLIPLAB_MEDIA_PATH:-/volume1/请改成你的素材目录}"
+# 改为具有素材、data 和 keys 读写权限的群晖用户 UID:GID，不要使用 root。
+x-user: &user "${CLIPLAB_USER:-10001:10001}"
+# 手机内网直连时，将 127.0.0.1 改成群晖的局域网 IPv4。使用 DSM 本机反向代理时保持原值。
+x-web-port: &web-port "${CLIPLAB_BIND_IP:-127.0.0.1}:${CLIPLAB_PORT:-9999}:8765"
+# 两个服务应始终使用相同的镜像。在线模板在重新部署时拉取，离线包已改为本地镜像。
+x-image: &image "${CLIPLAB_IMAGE:-ghcr.io/handsomedong/cliplab-web:latest}"
+x-pull-policy: &pull-policy "${CLIPLAB_PULL_POLICY:-always}"
+
+services:
+  cliplab:
+    image: *image
+    pull_policy: *pull-policy
+    platform: linux/amd64
+    restart: unless-stopped
+    user: *user
+    init: true
+    stop_grace_period: 75s
+    ports:
+      - *web-port
+    environment:
+      TZ: Asia/Shanghai
+      CLIPLAB_BROWSER: "1"
+      # 仅限可信家庭内网。设为 "none" 后可直接进入下载页，无需初始化码和访问密码。
+      CLIPLAB_AUTH: "${CLIPLAB_AUTH:-password}"
+      # 若使用 DSM 反向代理，请填写浏览器访问的完整来源，如 https://clip.example.com
+      CLIPLAB_ORIGIN: "${CLIPLAB_ORIGIN:-}"
+    volumes:
+      - type: bind
+        source: *media-path
+        target: /downloads
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./data
+        target: /data
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./keys
+        target: /keys
+        bind:
+          create_host_path: false
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=32m
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 1g
+    # 使用群晖默认日志驱动。部分 DSM 内核无法应用 cpus 的 CFS 配额。
+
+  # 独立的官网浏览器，所有设备共用一份平台登录。仅通过容器内回环地址通信。
+  browser:
+    image: *image
+    pull_policy: *pull-policy
+    platform: linux/amd64
+    network_mode: "service:cliplab"
+    restart: unless-stopped
+    init: true
+    user: "10001:10001"
+    command: ["python", "-m", "uvicorn", "cliplab_backend.web.portal:app", "--host", "127.0.0.1", "--port", "8766", "--workers", "1", "--no-access-log", "--no-proxy-headers"]
+    environment:
+      HOME: /tmp
+      TZ: Asia/Shanghai
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8766/ready', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    volumes:
+      - profiles:/profiles
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=256m
+    shm_size: 128m
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 1g
+
+volumes:
+  profiles:

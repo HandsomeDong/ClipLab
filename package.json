@@ -19,6 +19,7 @@
     "stop": "node scripts/dev-clean.mjs",
     "build": "npm run build:renderer && npm run build:electron",
     "build:renderer": "tsc -b && vite build",
+    "build:web": "tsc --noEmit -p web/tsconfig.json && vite build web --config web/vite.config.ts",
     "build:electron": "tsc -p tsconfig.electron.json",
     "build:backend:binary": "node scripts/build-backend-binary.mjs",
     "prepare:icons": "node scripts/prepare-app-icons.mjs",

@@ -1,0 +1,10 @@
+# Download-only runtime. No Electron, OpenCV or model dependencies.
+fastapi>=0.135.3,<1
+uvicorn>=0.44,<1
+httpx>=0.28.1,<0.29
+pydantic-settings>=2.13.1,<3
+lxml>=6.0.4,<7
+pyyaml>=6.0.3,<7
+cryptography>=46
+segno==1.6.6
+imageio-ffmpeg==0.6.0

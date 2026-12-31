@@ -1,6 +1,8 @@
 import type { LoginPlatform, CookieKey } from "./platforms.js";
 export type { LoginPlatform, CookieKey } from "./platforms.js";
 
+export type CopyCookiesResult = { copied: LoginPlatform[]; skipped: LoginPlatform[] };
+
 export type TaskType = "download" | "remove_watermark";
 export type TaskStatus =
   | "queued"
@@ -165,6 +167,8 @@ declare global {
       getLoginStates: () => Promise<LoginStates>;
       login: (platform: LoginPlatform) => Promise<LoginResult>;
       removeLogin: (platform: LoginPlatform) => Promise<void>;
+      syncLogin: (platform: LoginPlatform, address: string, code: string) => Promise<boolean>;
+      copyCookies: (target: LoginPlatform | "all") => Promise<CopyCookiesResult>;
       submitDownloads: (batch: DownloadBatch) => Promise<BatchDownloadResponse>;
       readClipboardText: () => Promise<string>;
       openFolder: (path: string) => Promise<void>;

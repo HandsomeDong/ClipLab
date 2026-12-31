@@ -1,0 +1,283 @@
+:root {
+  color: #20233b;
+  background: #f6f7fb;
+  font: 15px/1.55 Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --ink: #20233b;
+  --muted: #71778f;
+  --accent: #5750dc;
+  --paper: #fff;
+  --line: #e8e9f2;
+  -webkit-text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+}
+* { box-sizing: border-box }
+body, h1, h2, p { margin: 0 }
+body { min-width: 300px }
+h1, h2, strong, b { font-weight: 650 }
+h1 { font-size: 23px; line-height: 1.35; letter-spacing: -.5px }
+h2 { font-size: 18px; letter-spacing: -.2px }
+p, small, .muted { color: var(--muted); font-size: 14px }
+p { line-height: 1.7; margin: 8px 0; overflow-wrap: anywhere }
+small { font-size: 13px }
+svg { width: 19px; height: 19px; flex: none }
+button, input, select, textarea { color: inherit; font: inherit; outline-offset: 3px }
+button, h2, .brand, .connection, .sites span, .row span, .buttons, .storage, .warning, .top, nav { display: flex; align-items: center; gap: 8px }
+button { justify-content: center; border: 0; background: none; cursor: pointer; padding: 0; transition: background .16s, color .16s }
+button:disabled { opacity: .53; cursor: default }
+button:active:not(:disabled) { transform: translateY(1px) }
+button:focus-visible, summary:focus-visible { outline: 2px solid var(--accent) }
+label { display: block; font-size: 14px; font-weight: 550 }
+input, select, textarea { width: 100%; min-width: 0; font-size: 16px; font-weight: 400; border: 1px solid #dfe1ed; background: #fafbfe; border-radius: 10px; padding: 11px 13px }
+input:focus, select:focus, .inputbox:focus-within { outline: none; border-color: #8781ec; box-shadow: 0 0 0 3px #7068eb12 }
+::placeholder { color: #9399ae }
+.primary, .secondary, .danger { border-radius: 12px; min-height: 48px; padding: 0 19px; font-weight: 600; white-space: nowrap }
+.primary { background: var(--accent); color: white; box-shadow: 0 4px 10px #5049c424 }
+.primary:disabled { background: #7771e6; opacity: .77; box-shadow: none }
+.secondary { background: #eeedff; color: #5049cb }
+.danger, .error { color: #c4424e }
+.danger { font-size: 14px; padding: 0 10px }
+.link { color: var(--accent); font-weight: 550; font-size: 14px; min-height: 36px }
+.muted svg, .link svg, .textboxbar svg { width: 16px; height: 16px }
+header { background: white; border-bottom: 1px solid var(--line) }
+.top { justify-content: space-between; max-width: 1040px; height: 74px; padding: 0 32px; margin: auto }
+.brand { font-size: 23px; letter-spacing: -.85px; font-weight: 750; gap: 10px }
+.brand img { width: 36px; height: 36px; border-radius: 10px }
+.connection { font-size: 13px; font-weight: 550; color: #217c67; background: #eafaF4; padding: 6px 12px; border-radius: 50px }
+.connection i { width: 7px; height: 7px; border-radius: 50%; background: #20b58a }
+.connection.off { color: #b2652a; background: #fff6e5 }
+.connection.off i { background: #d8943c }
+nav { align-self: stretch; gap: 34px; margin-right: 26px }
+nav button { height: 100%; padding: 0 10px; color: var(--muted); font-weight: 550; position: relative }
+nav .selected { color: var(--accent) }
+nav .selected:after { content: ""; position: absolute; inset: auto 10px 0; height: 3px; border-radius: 2px; background: var(--accent) }
+main { margin: auto; max-width: 1040px; padding: 36px 32px 80px }
+.card { background: var(--paper); border: 1px solid var(--line); border-radius: 20px; padding: 26px; min-width: 0; box-shadow: 0 4px 16px #20244d04 }
+.heading, .row, .filters, .textboxbar, .pager, .jobhead, .secret { display: flex; align-items: center; gap: 12px; justify-content: space-between }
+.overview, .settings { display: grid; grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr); gap: 20px; align-items: start }
+.overview .tasklist { grid-area: 1 / 2 / span 2 / 3; min-height: 100% }
+.overview { grid-template-rows: auto 1fr }
+.sites { display: flex; flex-wrap: wrap; gap: 7px 16px; margin: 16px 0 22px }
+.sites span { color: #666b85; font-size: 13px; gap: 5px; white-space: nowrap }
+.sites svg { width: 18px; height: 18px }
+.inputbox { background: #f8f9fd; border: 1px solid #dfe2ee; border-radius: 14px; padding: 14px 15px 9px; margin-bottom: 12px }
+.inputbox textarea { display: block; padding: 0; background: transparent; border: none; outline: none; resize: vertical; line-height: 1.65; min-height: 60px; border-radius: 0 }
+.textboxbar { margin-top: 6px; min-height: 34px }
+.textboxbar small { font-size: 12px }
+.textboxbar button { min-height: 34px; padding: 0 10px; color: var(--accent); background: #fff; border: 1px solid #e5e4fa; border-radius: 9px; font-size: 13px; gap: 5px }
+.actions { display: flex; gap: 12px; margin-top: 18px }
+.actions .primary { flex: 1 }
+.stats { display: flex; align-items: center; padding: 23px 0 }
+.stats button { flex: 1; gap: 6px; flex-direction: column; color: var(--muted) }
+.stats button + button { border-left: 1px solid var(--line) }
+.stats span { display: flex; font-size: 13px; align-items: center; gap: 6px }
+.stats span svg { width: 16px; height: 16px; color: #20a581 }
+.stats button:nth-child(2) svg { color: var(--accent) }
+.stats button:last-child svg { color: #d56b55 }
+.stats strong { color: var(--ink); font-size: 26px; line-height: 1.25; font-variant-numeric: tabular-nums }
+.tasklist { display: flex; flex-direction: column }
+.tasklist .heading { margin-bottom: 12px; min-height: 36px }
+.filters { margin: 4px 0 14px }
+.filters select, .row select, .row input { padding: 8px 10px; min-height: 42px; font-size: 15px }
+.empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 230px; text-align: center; padding: 20px 0 36px; gap: 7px }
+.empty svg { width: 64px; height: 64px; padding: 15px; color: #746ee4; background: #f0efff; border-radius: 20px; margin-bottom: 7px }
+.empty strong { font-size: 16px }
+.job { padding: 16px 0; border-top: 1px solid var(--line) }
+.job:last-child { padding-bottom: 0 }
+.jobhead { width: 100%; text-align: left; gap: 11px }
+.jobhead .platform-icon { width: 35px; height: 35px }
+.jobhead > svg:last-child { color: #a6aac0; width: 16px }
+.open { transform: rotate(90deg) }
+.jobtitle { flex: 1; min-width: 0 }
+.jobtitle strong, .jobtitle small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.jobtitle small { margin-top: 3px; font-size: 12px }
+.badge { padding: 3px 8px; font-size: 12px; border-radius: 7px; color: var(--muted); background: #f2f3f8; font-weight: 550 }
+.succeeded { color: #13815e; background: #e7f9f1 }
+.failed { color: #c13d4b; background: #fff0f0 }
+.running { color: var(--accent); background: #f1f0ff }
+progress { display: block; width: 100%; height: 5px; border: none; border-radius: 6px; overflow: hidden; margin-top: 11px; accent-color: var(--accent) }
+progress::-webkit-progress-bar { background: #ececf8 }
+progress::-webkit-progress-value { background: var(--accent) }
+.detail, code { font-size: 13px; overflow-wrap: anywhere; color: #606780; padding: 13px; background: #f7f8fc; border-radius: 12px; margin-top: 12px; display: grid; gap: 6px }
+.detail .link { justify-self: start }
+.job p { margin: 9px 0 0; font-size: 13px }
+.pager { margin-top: 14px; font-size: 14px }
+.pager button { min-height: 44px; color: var(--accent) }
+.settings { grid-template-columns: repeat(2,minmax(0,1fr)) }
+.settings h2 { margin-bottom: 16px }
+.settings h2 svg { color: var(--accent) }
+.settings p { font-size: 13px; margin-bottom: 16px }
+.storage { gap: 12px; background: #f5f6fe; padding: 12px 16px; border-radius: 12px; margin-bottom: 10px }
+.storage svg { width: 25px; height: 25px; color: var(--accent) }
+.storage p { margin: 0 }
+.row, details { padding: 11px 0; border-top: 1px solid var(--line); font-weight: 500; font-size: 14px }
+.row { min-height: 62px }
+.row select { width: auto; max-width: 66% }
+.row input { width: 94px; text-align: right }
+.row .platform-icon { width: 24px; height: 24px }
+.settings .primary { margin-top: 12px; width: 100% }
+.cookie-import { display: grid; gap: 10px; background: #f7f7fe; border-radius: 14px; padding: 12px; margin-bottom: 14px }
+.cookie-entry { position: relative; min-width: 0 }
+.cookie-entry input { background: white; padding-right: 38px }
+.cookie-entry input::placeholder { font-size: 14px }
+.cookie-entry button { position: absolute; right: 0; top: 0; width: 40px; height: 100% }
+.cookie-import .secondary { font-size: 14px; min-height: 42px; padding: 0 8px }
+.cookie-feedback { display: grid; gap: 6px }
+.cookie-feedback:empty { display: none }
+.cookie-feedback small { line-height: 1.65; overflow-wrap: anywhere }
+.cookie-feedback svg { width: 15px; height: 15px; vertical-align: -2px; margin-right: 5px }
+.cookie-feedback .imported { color: #16765e }
+.inline { display: grid; gap: 10px; padding-bottom: 14px }
+.buttons { margin: 0 0 15px; flex-wrap: wrap }
+.inline .buttons { margin-bottom: 0 }
+.secret { margin: 14px 0 }
+details summary { cursor: pointer; font-weight: 550; padding: 4px 0 }
+details[open] summary { margin-bottom: 8px }
+.gate { display: grid; min-height: 100vh; min-height: 100dvh; padding: 28px 16px; place-items: center; background: radial-gradient(ellipse at top,#ecebff,transparent 68%); max-width: none }
+.login { max-width: 430px; width: 100%; display: grid; gap: 17px; padding: 34px; box-shadow: 0 16px 64px #2220550b }
+.login h1 { margin-top: 10px }
+.login p { margin: -10px 0 0 }
+.login input { margin-top: 7px }
+.login .primary { margin-top: 4px }
+.toast { display: flex; gap: 9px; align-items: center; position: fixed; bottom: calc(34px + env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); border-radius: 14px; background: #252742; color: white; padding: 13px 20px; width: max-content; max-width: 90%; z-index: 4; box-shadow: 0 6px 24px #11132625; font-size: 14px }
+.toast svg { color: #7cedbe }
+.toast.bad svg { color: #ffa786 }
+.warning { margin: 0 0 15px; border-radius: 12px; background: #fff2dc; color: #8d591d; padding: 14px; font-size: 14px }
+.warning button { margin-left: auto; flex: none; font-weight: 550 }
+.spin { animation: spin 1s linear infinite }
+@keyframes spin { to { transform: rotate(360deg) } }
+@media (hover:hover) {
+  .primary:hover:not(:disabled) { background: #463ec7 }
+  .link:hover, nav button:hover, .jobhead:hover strong { color: #443dc5 }
+  .secondary:hover { background: #e7e5ff }
+}
+@media (max-width: 880px) {
+  .overview, .settings { display: flex; flex-direction: column; align-items: stretch; gap: 15px }
+  .overview .tasklist { min-height: auto }
+  main, .top { max-width: 690px }
+  .empty { min-height: 150px; padding: 16px 0 20px }
+  nav { gap: 14px; margin: 0 }
+}
+@media (max-width: 680px) {
+  main { padding: 16px 14px calc(100px + env(safe-area-inset-bottom)) }
+  .top { padding: 0 19px; height: 63px }
+  .brand { font-size: 21px; gap: 8px }
+  .brand img { width: 32px; height: 32px }
+  nav { position: fixed; bottom: 0; left: 0; right: 0; z-index: 3; display: flex; gap: 0; padding-bottom: env(safe-area-inset-bottom); background: #fff; border-top: 1px solid var(--line); box-shadow: 0 -3px 20px #11165204 }
+  nav button { flex: 1; height: 66px; flex-direction: column; font-size: 12px; gap: 3px }
+  nav button svg { width: 23px; height: 23px }
+  nav .selected:after { display: none }
+  .toast { bottom: calc(81px + env(safe-area-inset-bottom)) }
+  .card { padding: 19px; border-radius: 17px }
+  h1 { font-size: 21px }
+  h2 { font-size: 17px }
+  .sites { margin: 13px 0 16px; gap: 6px 12px }
+  .sites span { font-size: 12px; gap: 4px }
+  .sites svg { width: 16px; height: 16px }
+  .actions { gap: 9px; margin-top: 14px }
+  .actions button { padding: 0 14px; gap: 6px }
+  .stats { padding: 17px 0 }
+  .stats strong { font-size: 23px }
+  .jobhead { gap: 8px }
+  .jobhead .platform-icon { width: 31px; height: 31px }
+  .jobtitle strong { font-size: 14px }
+  .tasklist .heading { margin-bottom: 6px }
+  .job { padding: 13px 0 }
+  .row select, .row input, .filters select { font-size: 16px }
+  .login { padding: 25px }
+}
+@media (max-width: 395px) {
+  .card:not(.stats) { padding: 16px }
+  .sites { gap: 6px 8px }
+  .actions button { padding: 0 10px; font-size: 14px }
+  .inputbox { padding: 12px 11px 8px }
+  .stats span { gap: 3px; font-size: 12px }
+}
+@media (max-width: 365px) {
+  .sites { justify-content: space-between }
+  .sites span { gap: 3px; font-size: 10px }
+  .sites svg { width: 13px; height: 13px }
+  .actions button { padding: 0 8px; gap: 3px }
+  .row select { font-size: 14px }
+}
+@media (prefers-reduced-motion: reduce) { .spin { animation: none } }
+
+.login-method { gap: 6px }
+.login-method .site-account { display: grid; gap: 1px; white-space: nowrap }
+.site-account small { font-size: 11px; color: #16765e }
+.site-options, .window-bar, .window-bar div, .window-bar span, .window-help { display: flex; align-items: center; gap: 8px }
+.site-options .secondary { font-size: 13px; min-height: 40px; padding: 0 11px; gap: 5px }
+.site-options .link { min-height: 40px; font-size: 13px }
+.platform-window { padding: 22px; color: var(--ink); border: 0; border-radius: 22px; width: min(1080px,96vw); max-width: 96vw; max-height: 95dvh; overflow-y: auto; box-shadow: 0 12px 70px #16193240 }
+.platform-window::backdrop { background: #10142b99 }
+body:has(.platform-window[open]) { overflow: hidden }
+.platform-window .heading h2 { margin: 0 }
+.platform-window .heading .muted { width: 40px; height: 40px }
+.platform-window .heading .muted svg { width: 23px; height: 23px }
+.window-bar { justify-content: space-between; border: 1px solid var(--line); padding-left: 10px; background: #fafbff; border-radius: 12px 12px 0 0 }
+.window-bar span { font-size: 13px; color: #454668; overflow: hidden; white-space: nowrap }
+.window-bar span svg { width: 15px; height: 15px; flex: none }
+.window-bar div { gap: 0 }
+.window-bar button { width: 40px; height: 42px; color: var(--accent) }
+.window-bar button:disabled { opacity: .36 }
+.official-viewport { max-height: 57dvh; overflow: auto; border: 1px solid var(--line); border-top: 0; border-radius: 0 0 12px 12px; overscroll-behavior: contain; background: #fafbff }
+.page-modes, .page-modes div { display: flex; align-items: center; gap: 4px }
+.page-modes { color: #595d76; padding: 7px 10px; flex-wrap: wrap; column-gap: 12px; font-size: 12px; border: 1px solid var(--line); border-top: 0 }
+.page-modes button { border-radius: 8px; padding: 0 11px; gap: 5px; min-height: 36px; font-size: 13px; white-space: nowrap }
+.page-modes button[aria-pressed=true] { color: #4d42ce; background: #eeedff; font-weight: 600 }
+.page-modes svg { height: 16px; width: 16px }
+.login-popup, .number-pad { display: flex; align-items: center; gap: 6px }
+.login-popup { justify-content: space-between; background: #f0efff; padding: 3px 12px; color: #4d42ce; font-size: 13px }
+.login-popup button { min-height: 38px }
+.login-popup svg, .number-pad svg { width: 18px; height: 18px }
+.platform-window .login-limit { margin: 0; padding: 10px 12px; background: #fff2eb }
+.number-pad { display: grid; grid-template-columns: repeat(11, minmax(0,1fr)); background: #f1f1fb; border-radius: 12px; padding: 7px; margin-top: 8px }
+.number-pad:focus-within { outline: 2px solid #8a85ed; outline-offset: 1px }
+.number-pad button { min-height: 44px; font-size: 17px; font-weight: 550; border-radius: 8px; background: white; border: 1px solid var(--line); touch-action: manipulation }
+.number-pad button:active { background: #dcd9ff }
+.platform-window:has(.number-pad) .official-viewport { max-height: 46dvh }
+.official-viewport img { display: block; max-width: none; height: auto; cursor: pointer; user-select: none; -webkit-touch-callout: none; touch-action: none }
+.official-viewport img.pan { cursor: grab }
+.official-viewport img.pan:active { cursor: grabbing }
+.official-viewport.verified { background: #f3fbf8; border: 1px solid #d0eee4; border-radius: 12px; margin-top: 12px }
+.verified svg { width: 40px; height: 40px; color: #16765e }
+.window-wait strong { font-size: 17px; color: var(--ink) }
+.platform-window .window-help { margin: 9px 0; color: var(--muted); font-size: 12px }
+.platform-window [role=alert] { color: #a73842 }
+.window-wait { min-height: 185px; padding: 24px; text-align: center; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 13px; color: var(--muted) }
+.window-wait .spin { width: 28px; height: 28px; color: var(--accent) }
+.window-help svg { flex: none }
+.platform-window .buttons { justify-content: flex-end; margin-bottom: 0 }
+.platform-window .buttons .primary { margin: 0; width: auto }
+.platform-window.compact-login { width: min(434px, 94vw) }
+.compact-login .official-viewport { margin-top: 18px; border: 1px solid var(--line); border-radius: 16px; max-height: 60dvh }
+.official-viewport .scan-card .qr-image { width: min(224px, 60vw, 36dvh); aspect-ratio: 1; padding: 9px; border-radius: 14px; background: white; cursor: default; touch-action: auto }
+.scan-card span, .pairing label { color: var(--muted); font-size: 14px }
+.scan-card svg, .window-wait strong + svg { color: #16765e }
+.compact-login > .link { margin: 8px auto 0 }
+.pairing p { margin: 14px 0 }
+.pairing label { display: grid; gap: 6px; margin: 14px 0 }
+.pairing code { display: block; overflow-wrap: anywhere; white-space: normal; padding: 10px; background: #f4f5ff; border-radius: 8px }
+.pairing input { min-width: 0; width: 100% }
+.pairing .secret { display: flex; gap: 10px; margin: 0 }
+.pairing .secret button { white-space: nowrap; flex-shrink: 0 }
+.settings .account-actions { gap: 10px; margin-bottom: 8px }
+.site-options { flex-shrink: 0 }
+@media (max-width: 405px) {
+  .settings .login-method { flex-wrap: wrap }
+  .settings .site-options { margin-left: auto }
+  .settings .login-method .site-account small { font-size: 10px }
+}
+@media (max-width: 600px) {
+  .platform-window { padding: 14px; border-radius: 16px }
+  .page-modes button { min-height: 40px; font-size: 12px; padding: 0 6px }
+  .page-modes div { flex-wrap: wrap }
+  .number-pad { grid-template-columns: repeat(6,minmax(0,1fr)); padding: 5px; gap: 4px }
+  .number-pad button:last-child { grid-column: span 2 }
+  .platform-window:has(.number-pad) .official-viewport { max-height: 37dvh }
+  .page-modes span { line-height: 1.5 }
+  .official-viewport { max-height: 49dvh }
+  .window-bar span { font-size: 11px; gap: 4px }
+  .window-bar button { width: 36px }
+  .platform-window .buttons .primary { flex: 1 }
+  .site-options .secondary { padding: 0 8px }
+}

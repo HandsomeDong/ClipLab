@@ -6,6 +6,51 @@ import test from "node:test";
 import { firstShareLink, sites } from "../dist-electron/src/shared/platforms.js";
 import { assertPlatform, isLoginPage, loginCookies, LoginStore } from "../dist-electron/electron/platform-login.js";
 import { localBackend, submitDownloads } from "../dist-electron/electron/downloads.js";
+import { pairingTarget, syncLogin } from "../dist-electron/electron/account-sync.js";
+import { copyCookies } from "../dist-electron/electron/cookie-clipboard.js";
+import { encodeCookies, parseCookies, validCookieHeader } from "../dist-electron/src/shared/cookie-transfer.js";
+import { createServer } from "node:http";
+import { randomBytes } from "node:crypto";
+
+test("account pairing requires a literal local destination and the selected platform", async () => {
+  for (const target of ["http://example.org", "https://1.1.1.1", "http://127.0.0.1@evil.test",
+    "http://127.0.0.1/redirect", "http://192.168.0.1/?address=1", "file:///foo", "http://0177.0.0.1"]) {
+    assert.throws(() => pairingTarget(target));
+  }
+  assert.equal(pairingTarget("http://192.168.1.50:9999/"), "http://192.168.1.50:9999");
+  const origin = "http://127.0.0.1:9999";
+  const code = "CL1.douyin." + randomBytes(16).toString("hex") + "." + randomBytes(32).toString("base64url");
+  const store = { forDownload() { assert.fail("login must not be opened before consent"); } };
+  await assert.rejects(syncLogin("tiktok", origin, code, store, async () => true), /配对码/);
+  assert.equal(await syncLogin("douyin", origin, code, store, async site => {
+    assert.equal(site, origin); return false;
+  }), false);
+});
+
+test("only the selected login is sealed and neither redirects nor fake receipts authorize a sync", async t => {
+  const code = "CL1.douyin." + randomBytes(16).toString("hex") + "." + randomBytes(32).toString("base64url");
+  const secret = "sessionid=local-fixture";
+  const store = { forDownload(platform, manual) {
+    assert.equal(platform, "douyin"); assert.equal(manual, ""); return secret;
+  } };
+  let sent = 0;
+  const server = createServer(async (req, res) => {
+    assert.equal(req.url, "/api/pair/import");
+    let body = "";
+    for await (const data of req) body += data;
+    assert.equal(body.includes(secret), false);
+    assert.equal(body.includes(code.split(".").at(-1)), false);
+    assert.deepEqual(Object.keys(JSON.parse(body)).sort(), ["payload", "ticket"]);
+    if (!sent++) res.writeHead(307, { Location: "/unexpected" });
+    res.end(JSON.stringify({ receipt: "not-authenticated" }));
+  });
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => server.close());
+  for (let n = 0; n < 2; n++) {
+    await assert.rejects(syncLogin("douyin", "http://127.0.0.1:" + server.address().port, code, store, async () => true), /未收到/);
+  }
+  assert.equal(sent, 2);
+});
 
 const douyin = { domain: ".douyin.com", path: "/", name: "sessionid", value: "test-only" };
 const kuaishou = { domain: "www.kuaishou.com", path: "/", name: "kuaishou.server.web_st", value: "fixture" };
@@ -27,6 +72,54 @@ function fixture(t) {
   };
   return { dir, encryption, store: new LoginStore(dir, encryption) };
 }
+
+test("one explicit copy uses the active ClipLab account and returns only platform IDs", t => {
+  const { store } = fixture(t);
+  store.save("douyin", loginCookies("douyin", [douyin]));
+  const config = { douyinCookie: "unused=manual", bilibiliCookie: "  SESSDATA=foo%2B; demo=x==  " };
+  const clipboard = [];
+  const write = value => clipboard.push(value);
+  const result = copyCookies("douyin", config, store, write);
+  assert.deepEqual(result, { copied: ["douyin"], skipped: [] });
+  assert.deepEqual(clipboard, ["sessionid=test-only"]);
+  copyCookies("bilibili", config, store, write);
+  assert.equal(clipboard[1], "SESSDATA=foo%2B; demo=x==");
+  assert.throws(() => copyCookies("../all", config, store, write), /不支持/);
+  assert.throws(() => copyCookies(undefined, config, store, write), /不支持/);
+  assert.equal(clipboard.length, 2);
+});
+
+test("copy all round trips a single line, skips unreadable and empty accounts and never falls back", t => {
+  const { store, dir } = fixture(t);
+  store.save("douyin", loginCookies("douyin", [douyin]));
+  writeFileSync(path.join(dir, "kuaishou.bin"), "unreadable");
+  const config = { douyinCookie: "old=hidden", kuaishouCookie: "old=inactive",
+    xiaohongshuCookie: "web_session=test; a=b=c", tiktokCookie: "bad=a\nother=invalid" };
+  let text;
+  assert.deepEqual(copyCookies("all", config, store, value => text = value),
+    { copied: ["douyin", "xiaohongshu"], skipped: ["kuaishou", "tiktok"] });
+  assert.doesNotMatch(text, /[\r\n]|hidden|inactive|invalid/);
+  assert.deepEqual(parseCookies(text), [["douyin", "sessionid=test-only"], ["xiaohongshu", "web_session=test; a=b=c"]]);
+  store.remove("douyin");
+  copyCookies("all", { bilibiliCookie: "SESSDATA=only" }, store, value => text = value);
+  assert.deepEqual(parseCookies(text), [["bilibili", "SESSDATA=only"]]);
+  copyCookies("all", {}, store, () => assert.fail("must leave clipboard unchanged"));
+});
+
+test("bulk import rejects invalid, oversized and ambiguous input before submitting any platform", () => {
+  const example = ["douyin", "sessionid=fixture"];
+  for (const cookies of [[], [example, example], [example, ["other", "a=b"]], [["__proto__", "x=y"]],
+    [["tiktok", ""]], [["bilibili", "a=b\rc=d"]], [["kuaishou", "a=" + "a".repeat(32767)]],
+    [["tiktok", "bad cookie"]], [["douyin", "sessionid=ok", "extra"]], [null]]) {
+    assert.equal(parseCookies(encodeCookies(cookies)), null);
+  }
+  for (const text of ["", "bad JSON", "sessionid=plain", "[]", "null", "{}", '{"format":"future","cookies":[]}']) {
+    assert.equal(parseCookies(text), null);
+  }
+  const all = Object.keys(sites).map(id => [id, "key=" + "abc%2B=" + "x".repeat(32757)]);
+  assert.deepEqual(parseCookies(encodeCookies(all)), all);
+  assert.equal(validCookieHeader(encodeCookies([example])), false);
+});
 
 test("only the selected platform's HTTPS pages are allowed in the login view", () => {
   assert.throws(() => assertPlatform("../account"));

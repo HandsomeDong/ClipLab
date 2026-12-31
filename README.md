@@ -2,6 +2,10 @@
 
 [English README](./README_EN.md)
 
+**NAS 网页版**　[群晖部署指南](./README_DOCKER.md) · [下载离线包](https://github.com/HandsomeDong/ClipLab/actions/workflows/web-docker.yml) · [在线部署模板](./deploy/docker-compose.yml)
+
+手机在内网提交下载任务，NAS 直接写入已有素材目录。Web 版独立运行，桌面端可以关机。在线镜像为 `ghcr.io/handsomedong/cliplab-web:latest`，支持 Linux AMD64。
+
 ClipLab（七里翔短视频下载工具）适用于 Windows 和 macOS。它支持从分享文案中提取链接、批量下载获准保存的视频和图文作品，也可以为本地视频框选去水印区域。桌面端使用 Electron、React 和 TypeScript，后端使用 FastAPI。
 
 > **项目用途与使用责任**
@@ -185,7 +189,9 @@ uv run --project backend --locked --extra dev python -m pytest -q backend/tests
 
 扫码窗口使用独立的临时会话。ClipLab 通过系统加密服务将登录信息保存到当前用户应用数据目录下的 `logins/`，不会读取其他浏览器的 Cookie。**手填的 Cookie 保留原来的明文自动保存方式**，眼睛图标只控制显示。请勿分享 `config.json` 或应用数据目录。安装版和便携版共用同一用户的设置。
 
-桌面端只向本机后端提交登录信息。解析和下载时按平台匹配 HTTPS 地址，跳转到无关域名时不携带登录信息。手机提交的任务不使用桌面端的 Cookie。扫码方式、额外验证和作品可见范围由平台决定。平台提前撤销登录时，请重新扫码。
+在「平台登录」里点 **复制 Cookie** 可复制该平台当前使用的单行 Cookie。点 **复制所有 Cookie** 会把各平台的可用记录合并为一行文本。到 [ClipLab Web](README_DOCKER.md#从-pc-端粘贴-cookie) 的「设置 → 平台登录」粘贴并导入。复制不会创建文件或自动发送数据。剪贴板内容含有明文登录凭据，使用后请清理剪贴板和历史记录。
+
+桌面下载只向本机后端提交登录信息。解析和下载时按平台匹配 HTTPS 地址，跳转到无关域名时不携带登录信息。手机提交的任务不使用桌面端的 Cookie。扫码方式、额外验证和作品可见范围由平台决定。平台提前撤销登录时，请重新扫码。
 
 ### 去字幕和水印
 
@@ -291,6 +297,12 @@ uv run --project backend --locked --extra dev python -m pytest -q backend/tests
 ```
 
 ## 自动打包与发布
+
+### Web 镜像
+
+[ClipLab Web AMD64](.github/workflows/web-docker.yml) 在相关改动推到 `main` 后测试并构建镜像，也可从 Actions 手动运行。通过测试的镜像同时用于 GHCR 和保留 14 天的离线包。版本号由 [deploy/VERSION](deploy/VERSION) 管理。升级、固定版本及离线回退见[群晖部署指南](README_DOCKER.md)。发布镜像不会自动重启 NAS。
+
+### 桌面安装包
 
 工作流位于 [desktop-release.yml](.github/workflows/desktop-release.yml)。
 

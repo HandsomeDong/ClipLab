@@ -9,7 +9,7 @@ from cliplab_backend.services.download_utils import build_output_path
 from cliplab_backend.services.kuaishou import KuaishouDownloader, KuaishouResolver
 from cliplab_backend.services.media_download import DownloadResult, download_media
 from cliplab_backend.services.media_web import (
-    NAMES, MediaError, detect_platform, display_link, extract_share_url, https_url,
+    NAMES, MediaError, detect_platform, display_link, extract_share_url, https_url, job_transport,
 )
 from cliplab_backend.services.tiktok import TikTokResolver
 from cliplab_backend.services.xiaohongshu import XiaohongshuResolver
@@ -63,7 +63,9 @@ class ResolverService:
             raise MediaError("暂不支持此平台。")
         cookie = cookies.cookie_for(media.platform)
         try:
-            if media.mediaType == "gallery" or media.platform not in ("douyin", "kuaishou"):
+            if job_transport.get() and media.downloadUrl:
+                media.downloadUrl = https_url(media.downloadUrl)
+            if job_transport.get() or media.mediaType == "gallery" or media.platform not in ("douyin", "kuaishou"):
                 return download_media(media, output_dir, progress_callback, cookie)
             if not media.downloadUrl:
                 raise MediaError("无法获取视频下载链接。")

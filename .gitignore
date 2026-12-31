@@ -31,6 +31,16 @@ backend/.pytest_cache/
 backend/.mypy_cache/
 
 /release
+/web-dist/
+/web-data/
+/web-downloads/
+/web-keys/
+/deploy/.env
+/deploy/data/
+/deploy/keys/
+/deploy/downloads/
+/bundle/
+*.tar
 
 # Runtime / caches
 .run/

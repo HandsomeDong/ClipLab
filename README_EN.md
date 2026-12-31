@@ -2,6 +2,8 @@
 
 [中文说明](./README.md)
 
+**ClipLab Web for NAS** runs independently of the desktop app. Submit downloads from your phone and save directly to an existing media folder. For Linux AMD64, use `ghcr.io/handsomedong/cliplab-web:latest` with the [online Compose template](./deploy/docker-compose.yml), or download a [tested offline bundle](https://github.com/HandsomeDong/ClipLab/actions/workflows/web-docker.yml). Set the host media path, service UID/GID and LAN binding before starting. See the [Synology Docker guide (Chinese)](./README_DOCKER.md).
+
 ClipLab is a local-first video utility for Windows and macOS. It supports batch downloads of videos and photo posts you have permission to save and lets you select an area of a local video for watermark removal.
 
 > **Project purpose and user responsibilities**
@@ -181,7 +183,9 @@ You can skip this step for posts you have permission to download without signing
 
 Each sign-in uses an isolated, temporary window. ClipLab saves the session under `logins/` in your application data directory using OS-backed encryption. It does not import cookies from other browsers. **Manually entered cookies are still saved in plain text** in `config.json`. The eye button only controls visibility. Keep your application data private. The installer and portable build share the same user profile.
 
-The desktop app sends login data only to a loopback backend. The resolver and downloader scope cookies to the matching platform's HTTPS hosts and recheck redirects. Mobile submissions do not inherit desktop credentials. The platform controls sign-in options, additional verification and post visibility. Sign in again if the platform revokes your session early.
+In **平台登录**, use **复制 Cookie** for the active cookie header of one platform or **复制所有 Cookie** for a single line containing all available ClipLab accounts. Paste it into [ClipLab Web](README_DOCKER.md#从-pc-端粘贴-cookie) under **设置 → 平台登录**. Copying does not create a file or send anything. This plain text contains sign-in credentials. Clear the clipboard and its history after use.
+
+Desktop downloads send login data only to a loopback backend. The resolver and downloader scope cookies to the matching platform's HTTPS hosts and recheck redirects. Mobile submissions do not inherit desktop credentials. The platform controls sign-in options, additional verification and post visibility. Sign in again if the platform revokes your session early.
 
 ### Subtitle and watermark removal
 
@@ -281,6 +285,12 @@ uv run --project backend --locked --extra dev python -m pytest -q backend/tests
 ```
 
 ## Automated builds and releases
+
+### Web image
+
+[ClipLab Web AMD64](.github/workflows/web-docker.yml) builds and tests the image on relevant pushes to `main` and on manual runs. The offline artifact includes the tested image, matching Compose file, configuration example and checksums. It expires after 14 days. The main branch publishes the same image to GHCR. Use `latest` for updates, `sha-<full commit SHA>` for a specific build or the first published build of a version from [deploy/VERSION](deploy/VERSION). If the package is private, sign in to GHCR with a read-only package token. Updating the NAS is a separate manual step.
+
+### Desktop packages
 
 The [Desktop packages workflow](.github/workflows/desktop-release.yml) runs on pushes to `main`, manual dispatches, and pushes of `v*` tags. Branch and manual runs only produce test artifacts, retained for seven days. Release tags must match the version in `package.json`, for example `v0.2.0`.
 

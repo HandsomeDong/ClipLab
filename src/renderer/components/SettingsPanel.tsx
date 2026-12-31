@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import {
-  Box, Check, CircleAlert, Download, Eye, EyeOff, Folder, KeyRound, LoaderCircle,
+  Box, Check, CircleAlert, Copy, Download, Eye, EyeOff, Folder, KeyRound, LoaderCircle,
   QrCode, RefreshCw, Save, ShieldCheck, Smartphone
 } from "lucide-react";
 import type { AppConfig, LoginPlatform, LoginStates, ModelPackage, ServerInfo } from "../../shared/types";
@@ -29,15 +29,35 @@ const platforms = ids.map(id => ({ id, key: cookieKey(id), label: sites[id].name
 function PlatformLogins({ config, onCookieChange, onSave, onNotice }:
   Pick<SettingsProps, "config" | "onCookieChange" | "onSave" | "onNotice">) {
   const [states, setStates] = useState<LoginStates | null>(null);
-  const [busy, setBusy] = useState<LoginPlatform | null>(null);
+  const [busy, setBusy] = useState<LoginPlatform | "copy" | null>(null);
   const [expanded, setExpanded] = useState<LoginPlatform | null>(null);
   const [visible, setVisible] = useState<LoginPlatform | null>(null);
   const [removing, setRemoving] = useState<typeof platforms[number] | null>(null);
   const confirm = useRef<HTMLDialogElement>(null);
+  const pairing = useRef<HTMLDialogElement>(null);
+  const [syncSite, setSyncSite] = useState<LoginPlatform>();
+  const [syncError, setSyncError] = useState("");
   const refresh = () => window.cliplab.getLoginStates().then(setStates).catch(() =>
     onNotice("登录状态读取失败，请重新打开设置。"));
 
   useEffect(() => { void refresh(); }, []);
+  const canCopy = (id: LoginPlatform) => states?.[id] === "saved"
+    || (states?.[id] === "manual" && !!config[cookieKey(id)]?.trim());
+  const copy = async (target: LoginPlatform | "all") => {
+    if (busy) return;
+    setBusy("copy");
+    try {
+      const { copied, skipped } = await window.cliplab.copyCookies(target);
+      const message = !copied.length ? "没有可复制的 Cookie，剪贴板未更改。"
+        : target === "all" ? `已复制 ${copied.length} 个平台的 Cookie，请到网页「平台登录」粘贴导入。`
+        : sites[target].name + " Cookie 已复制，请粘贴到网页对应平台。";
+      onNotice(message + (skipped.length ? "请检查" + skipped.map(id => sites[id].name).join("、") + "的登录或格式。" : ""));
+    } catch {
+      onNotice("复制失败，请保持窗口在前台并重试。");
+    } finally {
+      setBusy(null);
+    }
+  };
   const login = async (platform: LoginPlatform, label: string) => {
     setBusy(platform);
     setVisible(null);
@@ -71,8 +91,12 @@ function PlatformLogins({ config, onCookieChange, onSave, onNotice }:
 
   return (
     <section className="panel settings-panel login-panel">
-      <h3><KeyRound />平台登录</h3>
-      <p>扫码后仅在本机加密保存。手填 Cookie 自动保存为本机明文。</p>
+      <div className="section-header login-heading">
+        <h3><KeyRound />平台登录</h3>
+        <button type="button" className="secondary-button small" disabled={!!busy || !ids.some(canCopy)}
+          onClick={() => copy("all")}><Copy />复制所有 Cookie</button>
+      </div>
+      <p>扫码登录在本机加密保存，手填 Cookie 以明文保存。复制的内容可用于登录，仅粘贴到自己的 ClipLab 网页，用完请清理剪贴板和历史记录。</p>
       {platforms.map(platform => {
         const { id, label, key } = platform;
         const value = config[key] || "";
@@ -88,6 +112,8 @@ function PlatformLogins({ config, onCookieChange, onSave, onNotice }:
                   : manual && value.trim() ? <small className="login-chip manual">已手填</small> : null}
               </h4>
               <div className="actions">
+                {canCopy(id) && <button type="button" className="text-button copy-cookie" disabled={!!busy}
+                  aria-label={"复制" + label + " Cookie"} onClick={() => copy(id)}><Copy size={14} />复制 Cookie</button>}
                 {manual && <button type="button" className="text-button" disabled={!!busy} aria-expanded={expanded === id}
                   aria-controls={"cookie-" + id} onClick={() => {
                     setVisible(null);
@@ -112,8 +138,10 @@ function PlatformLogins({ config, onCookieChange, onSave, onNotice }:
             ) : (
               <div className={`login-record ${state === "saved" ? "" : "inactive"}`}>
                 {state === "saved" ? <ShieldCheck size={17} /> : <CircleAlert size={17} />}
-                <span>{state === "saved" ? "桌面下载将使用本次登录" :
+                <span>{state === "saved" ? "本机已保存" :
                   state === "expired" ? "登录已过期，请重新扫码" : "无法读取登录，请重新扫码"}</span>
+                {state === "saved" && <button type="button" className="text-button" disabled={!!busy}
+                  onClick={() => { setSyncSite(id); setSyncError(""); pairing.current?.showModal(); }}>同步到网页</button>}
                 <button className="text-button" disabled={!!busy} type="button" onClick={() => {
                   setRemoving(platform);
                   confirm.current?.showModal();
@@ -126,6 +154,36 @@ function PlatformLogins({ config, onCookieChange, onSave, onNotice }:
       {(!states || ids.some(id => states[id] === "manual")) && (
         <button className="primary-button" disabled={!!busy} onClick={onSave} type="button"><Save />保存下载设置</button>
       )}
+      <dialog ref={pairing} aria-labelledby="sync-login-title" className="sync-login"
+        onCancel={e => { if (busy) e.preventDefault(); }} onClose={e => {
+          e.currentTarget.querySelector("form")?.reset(); setSyncSite(undefined);
+        }}>
+        <h3 id="sync-login-title"><ShieldCheck />同步{syncSite && sites[syncSite].name}登录</h3>
+        <p>打开 ClipLab 网页的「设置 → 平台登录」，选择对应平台的「客户端同步」。只使用自己设备生成的配对码。</p>
+        <form autoComplete="off" onSubmit={async e => {
+          e.preventDefault();
+          if (busy || !syncSite) return;
+          const form = new FormData(e.currentTarget);
+          setBusy(syncSite); setSyncError("");
+          try {
+            const saved = await window.cliplab.syncLogin(syncSite, String(form.get("address")).trim(), String(form.get("code")).trim());
+            if (saved) {
+              pairing.current?.close();
+              onNotice(sites[syncSite].name + "已验证并同步，网页端可直接使用。");
+            }
+          } catch (err) {
+            setSyncError((err as Error).message.replace(/^.*?Error: /, ""));
+          } finally { setBusy(null); }
+        }}>
+          <label>网页接收地址<input required name="address" type="url" autoComplete="off" placeholder="http://127.0.0.1:9999" /></label>
+          <label>一次性配对码<input required name="code" type="password" maxLength={140} autoComplete="off" placeholder="粘贴网页或群晖生成的配对码" /></label>
+          {syncError && <p role="alert">{syncError}</p>}
+          <div className="actions">
+            <button type="button" className="secondary-button" disabled={!!busy} onClick={() => pairing.current?.close()}>取消</button>
+            <button type="submit" className="primary-button" disabled={!!busy}>{busy ? "正在验证…" : "确认接收地址"}</button>
+          </div>
+        </form>
+      </dialog>
       <dialog ref={confirm} aria-labelledby="remove-login-title">
         <h3 id="remove-login-title"><CircleAlert />移除{removing?.label}扫码登录？</h3>
         <p>仅移除 ClipLab 在本机保存的扫码信息。{removing && config[removing.key]?.trim()
